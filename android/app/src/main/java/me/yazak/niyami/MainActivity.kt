@@ -1,7 +1,5 @@
 package me.yazak.niyami
 
-import me.yazak.niyami.pay.BankCheckPage
-import me.yazak.niyami.pay.BankQuestions
 import android.os.Bundle
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
@@ -19,31 +17,32 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import me.yazak.niyami.pay.BankCheckPage
+import me.yazak.niyami.pay.BankQuestions
 import me.yazak.niyami.rtl.RtlModel
 import me.yazak.niyami.rtl.ServiceBar
 import me.yazak.niyami.rtl.ServiceTab
 import me.yazak.niyami.support.BOTTOM_BAR
+import me.yazak.niyami.support.HomeNotice
+import me.yazak.niyami.support.HomeStyle
 import me.yazak.niyami.support.MORPH_MILLIS
 import me.yazak.niyami.support.MorphPage
 import me.yazak.niyami.support.NiyamiTypography
+import me.yazak.niyami.support.Theme
 
 val Ink = Color(0xff16161f)
-val Faint = Color(0xffb4b9c4)
 val LineColor = Color(0xffe3e6ec)
 val Dim = Color(0xff868c98)
 val Accent = Color(0xff4b57d6)
@@ -110,40 +109,6 @@ fun Line(content: @Composable RowScope.() -> Unit) {
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically, content)
 }
 
-@Composable
-fun DateButton(
-    label: String,
-    value: LocalDate,
-    min: LocalDate? = null,
-    max: LocalDate? = null,
-    change: (LocalDate) -> Unit,
-) {
-    val context = LocalContext.current
-    TextButton({
-        android.app
-            .DatePickerDialog(
-                context,
-                { _, y, m, d -> change(LocalDate.of(y, m + 1, d)) },
-                value.year,
-                value.monthValue - 1,
-                value.dayOfMonth,
-            )
-            .apply {
-                min?.let {
-                    datePicker.minDate =
-                        it.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-                }
-                max?.let {
-                    datePicker.maxDate =
-                        it.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-                }
-            }
-            .show()
-    }) {
-        Text("$label   ${value.format(DateTimeFormatter.ofPattern("dd MMM yyyy"))}")
-    }
-}
-
 /** How long the airline's page is kept while another service is open. */
 internal var keepsPageFor = 45_000L
 
@@ -198,7 +163,7 @@ internal fun App(b: Booking, shown: Boolean = true, openPage: (ServiceTab) -> Un
     SaveBrowser(b, shown)
     Box(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Gray, Color(0xffe7e9ef))))
+            .then(if (b.screen == Screen.Search || b.browser) Modifier.background(HomeStyle.page) else Modifier.background(Brush.verticalGradient(listOf(Gray, Color(0xffe7e9ef)))))
             .safeDrawingPadding()
             .imePadding()
     ) {
@@ -223,7 +188,7 @@ internal fun App(b: Booking, shown: Boolean = true, openPage: (ServiceTab) -> Un
         if (!b.browser)
             Box(
                 Modifier.fillMaxSize()
-                    .background(Brush.verticalGradient(listOf(Gray, Color(0xffe7e9ef))))
+                    .then(if (b.screen == Screen.Search) Modifier.background(HomeStyle.page) else Modifier.background(Brush.verticalGradient(listOf(Gray, Color(0xffe7e9ef)))))
                     // Keeps taps from reaching the page behind.
                     .pointerInput(Unit) {}
             ) {
@@ -246,7 +211,7 @@ internal fun App(b: Booking, shown: Boolean = true, openPage: (ServiceTab) -> Un
                             verticalArrangement =
                                 Arrangement.spacedBy(
                                     when (b.screen) {
-                                        Screen.Search -> 16.dp
+                                        Screen.Search -> HomeStyle.gap
                                         else -> 16.dp
                                     }
                                 ),
@@ -266,30 +231,27 @@ internal fun App(b: Booking, shown: Boolean = true, openPage: (ServiceTab) -> Un
                 // Paying says so on its own page.
                 if (b.busy.isNotEmpty() && !b.connecting && b.screen != Screen.Payment)
                     Box(
-                        Modifier.fillMaxSize().background(Gray.copy(alpha = .88f)).clickable(
+                        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .15f)).clickable(
                             interactionSource = null,
                             indication = null,
                         ) {},
                         Alignment.Center,
                     ) {
                         Column(
+                            Modifier.background(HomeStyle.page, RoundedCornerShape(20.dp)).padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            CircularProgressIndicator()
-                            Text(b.busy)
-                            if (b.canCancel) TextButton(b::back) { Text("Cancel") }
+                            CircularProgressIndicator(color = HomeStyle.sky)
+                            Text(b.busy, style = Theme.sans(14, FontWeight.Medium), color = HomeStyle.ink)
+                            if (b.canCancel) TextButton(b::back) { Text("Cancel", color = HomeStyle.dim) }
                         }
                     }
             }
         BankCheckPage(b.card)
         BankQuestions(b.card)
         if (b.error.isNotBlank())
-            AlertDialog(
-                { b.error = "" },
-                confirmButton = { TextButton({ b.error = "" }) { Text("OK") } },
-                text = { Text(b.error) },
-            )
+            HomeNotice(if (b.screen == Screen.Payment) "Payment" else "That didn't work", b.error) { b.error = "" }
     }
 }
 
@@ -309,8 +271,8 @@ private fun QuickCheck(cancel: () -> Unit) =
         Icon(
             Icons.Default.Flight,
             null,
-            Modifier.padding(top = 24.dp).size(64.dp).background(Wash, CircleShape).padding(18.dp).rotate(90f),
-            tint = Accent,
+            Modifier.padding(top = 24.dp).size(64.dp).background(HomeStyle.wash, CircleShape).padding(18.dp).rotate(90f),
+            tint = HomeStyle.sky,
         )
         Title("Confirm you're a person", 22)
         Text(

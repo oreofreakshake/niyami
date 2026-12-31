@@ -17,6 +17,8 @@ Kotlin and Jetpack Compose. Flights and RTL share `:design`. See
 - RTL's "Continue to payment" places a **real order** with RTL and holds real seats. Test it only
   through `SafeRunner`, which answers orders itself and keeps the real bank out of reach.
 
+- **"Order" on the Taxi page sends a real driver.** Test it only through `SafeRunner`, where `SafeTaxi` answers for Malé Taxi.
+
 ## Conventions
 
 - Keep changes to the flights files small, so that newer versions can be merged in.

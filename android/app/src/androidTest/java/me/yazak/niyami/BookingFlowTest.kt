@@ -280,8 +280,8 @@ run {
         ui.onNodeWithContentDescription("Back").assertDoesNotExist()
         waitFor("Search Flights")
         ui.onNodeWithText("From").performClick()
-        fill("Search airports", "GAN")
-        ui.onNodeWithText("GAN    Gan").performClick()
+        ui.onNodeWithContentDescription("Search").performTextInput("GAN")
+        ui.onNode(hasText("Gan") and isSelectable()).performClick()
         ui.runOnIdle {
             assertEquals("GAN", booking.from)
             assertEquals("MLE", booking.to)
@@ -291,7 +291,7 @@ run {
             assertEquals("MLE", booking.from)
             assertEquals("GAN", booking.to)
         }
-        val date = booking.date.format(java.time.format.DateTimeFormatter.ofPattern("d-M-yy"))
+        val date = booking.date.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))
         // Nothing is searched for before a day is chosen.
         ui.onNodeWithText("Search Flights").performScrollTo().performClick()
         ui.onNodeWithText(date).assertDoesNotExist()
@@ -310,7 +310,7 @@ run {
         ui.onNodeWithText("3 People").assertExists()
         ui.onNodeWithText("One way").performClick()
         ui.onNodeWithText("Return").assertExists()
-        // The way back starts on the same day, and both show on one card.
+        // The way back starts on the same day.
         ui.onAllNodesWithText(date).assertCountEquals(2)
         ui.onNodeWithText("Search Flights").performScrollTo().performClick()
         waitFor("Select Flight")
@@ -470,11 +470,11 @@ run {
         waitFor("Select Flight")
         ui.onNodeWithText("Economy").performClick()
         waitFor("Passengers")
-        ui.onNodeWithText("Saved", substring = true).performClick()
+        ui.onNodeWithContentDescription("Saved passengers").performClick()
         ui.onNodeWithText("Example Traveller").performClick()
         ui.onNodeWithText("Continue to review").assertIsEnabled()
-        ui.onNodeWithText("Saved", substring = true).performClick()
-        ui.onNodeWithText("Manage saved…").performClick()
+        ui.onNodeWithContentDescription("Saved passengers").performClick()
+        ui.onNodeWithText("Manage saved passengers").performClick()
         ui.onNodeWithContentDescription("Delete").performClick()
         ui.onNodeWithText("Example Traveller").assertDoesNotExist()
         val empty = PassengerStore(ui.activity, profileFile)
@@ -548,7 +548,7 @@ run {
         assertEquals(if (webMode) 3 else 4, posts.size)
         assertTrue(bank.steps.isEmpty())
         ui.onNodeWithText("Continue to payment").performClick()
-        ui.onNodeWithText("Continue").performClick()
+        ui.onNode(hasText("Continue to payment") and hasAnyAncestor(isDialog())).performClick()
     }
 
     @Test
@@ -618,19 +618,19 @@ run {
         ui.onNodeWithText("Pay MVR 1,687.00").performClick()
         waitFor("Where should the bank send your code?")
         ui.onNodeWithText("Email").performClick()
-        waitFor("Enter the code")
-        ui.onNodeWithText("Confirm payment").assertIsNotEnabled()
+        waitFor("Confirm payment")
+        ui.onNodeWithText("Submit").assertIsNotEnabled()
         ui.onNode(hasSetTextAction()).performTextInput("000000")
-        ui.onNodeWithText("Confirm payment").performClick()
+        ui.onNodeWithText("Submit").performClick()
         waitFor("That code wasn't accepted. Check it, or wait for a new one, and try again.")
         ui.onNode(hasSetTextAction()).performTextInput("000000")
-        ui.onNodeWithText("Confirm payment").performClick()
+        ui.onNodeWithText("Submit").performClick()
         waitFor("You're booked")
         ui.onNodeWithText("PAID01").assertExists()
         ui.onNodeWithText("Done").performClick()
         waitFor("Search Flights")
-        ui.onNodeWithContentDescription("Your tickets, 1").performScrollTo().performClick()
-        ui.onNodeWithText("PAID01").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Maldivian, Male to Gan", substring = true).performScrollTo().performClick()
+        ui.onAllNodesWithText("PAID01").onFirst().assertExists()
         ui.onNodeWithText("Booking reference").assertExists()
         ui.onNodeWithText("Paid, not confirmed yet").assertDoesNotExist()
         ui.onNodeWithText("Done").performClick()
@@ -650,7 +650,7 @@ run {
     fun theBarAtTheBottomIsOnFirstPagesOnly() {
         launch(whole = true)
         waitFor("Search Flights")
-        ui.onNodeWithContentDescription("Logs").performClick()
+        ui.onNodeWithContentDescription("Activity").performClick()
         ui.onNodeWithText("Search Flights").assertDoesNotExist()
         ui.runOnUiThread { ui.activity.onBackPressedDispatcher.onBackPressed() }
         ui.onNodeWithText("Search Flights").performClick()
@@ -658,9 +658,9 @@ run {
         ui.onNodeWithContentDescription("Account").assertDoesNotExist()
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithContentDescription("Account").assertExists()
-        ui.onNodeWithText("Taxi").performClick()
-        ui.waitUntil(5000) { ui.onAllNodesWithText("Taxis aren't here yet").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithText("Flights").performClick()
+        ui.onNodeWithContentDescription("Taxi").performClick()
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Where to?").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("Flights").performClick()
         ui.waitUntil(5000) { ui.onAllNodesWithText("Search Flights").fetchSemanticsNodes().isNotEmpty() }
     }
 }

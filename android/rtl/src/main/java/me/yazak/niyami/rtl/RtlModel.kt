@@ -168,8 +168,12 @@ class RtlModel(application: Application, private val state: SavedStateHandle) : 
     var mapOpen by mutableStateOf(false)
         internal set
 
+    /** True while a page about taxis covers their map. */
+    var taxiOpen by mutableStateOf(false)
+        internal set
+
     /** True on the first page, where the bar that all services share is. */
-    val isAtRoot get() = paymentUrl == null && screen == Screen.Home() && !mapOpen
+    val isAtRoot get() = paymentUrl == null && screen == Screen.Home() && !mapOpen && !(mode == Mode.TAXIS && taxiOpen)
 
     // --- The trip that is searched for -------------------------------------------------
 

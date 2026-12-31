@@ -1,30 +1,18 @@
 package me.yazak.niyami.rtl
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.People
-import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.pluralStringResource
@@ -39,17 +27,21 @@ import me.yazak.niyami.rtl.domain.Now
 import me.yazak.niyami.rtl.domain.TravelPlace
 import me.yazak.niyami.rtl.domain.areaName
 import me.yazak.niyami.rtl.domain.shortCode
-import me.yazak.niyami.support.BeaconButton
-import me.yazak.niyami.support.ChoiceSheet
+import me.yazak.niyami.support.ActiveTickets
+import me.yazak.niyami.support.CountRow
 import me.yazak.niyami.support.DateSheet
-import me.yazak.niyami.support.OptionTile
-import me.yazak.niyami.support.OptionTiles
+import me.yazak.niyami.support.FieldRow
+import me.yazak.niyami.support.HomeButton
+import me.yazak.niyami.support.HomeField
+import me.yazak.niyami.support.HomeSheet
+import me.yazak.niyami.support.HomeStyle
+import me.yazak.niyami.support.LocalActiveTickets
+import me.yazak.niyami.support.PlaceList
+import me.yazak.niyami.support.PlaceOption
 import me.yazak.niyami.support.RoutePicker
-import me.yazak.niyami.support.StepperRow
 import me.yazak.niyami.support.Theme
 import me.yazak.niyami.support.TripEnd
-import me.yazak.niyami.support.TripTile
-import me.yazak.niyami.support.Wallet
+import me.yazak.niyami.support.TripField
 import me.yazak.niyami.support.morph
 
 /** A place to choose, with the [detail] that tells it from others of the same name. */
@@ -88,31 +80,11 @@ fun PlacePicker(
 
 @Composable
 private fun SpotSheet(title: String, spots: List<Spot>, selected: String?, onClose: () -> Unit, onPick: (Spot) -> Unit) =
-    ChoiceSheet(title, stringResource(R.string.cancel), onClose) {
-        var search by remember { mutableStateOf("") }
-        val found = remember(search, spots) { Matcher(search).let { matcher -> spots.filter { matcher.matches(it.name, it.detail, it.code) } } }
-        OutlinedTextField(
-            search, { search = it },
-            Modifier.fillMaxWidth().padding(horizontal = Theme.gutter, vertical = 8.dp),
-            label = { Text(stringResource(R.string.search_places)) },
-            singleLine = true,
-        )
-        LazyColumn(Modifier.fillMaxWidth()) {
-            items(found, key = { it.id }) { spot ->
-                Row(
-                    Modifier.fillMaxWidth().selectable(spot.id == selected) { onPick(spot) }.heightIn(min = 52.dp).padding(horizontal = Theme.gutter, vertical = 8.dp),
-                    Arrangement.spacedBy(14.dp),
-                    Alignment.CenterVertically,
-                ) {
-                    Text(spot.code, Modifier.widthIn(min = 44.dp), style = Theme.heading(15), color = Theme.ink, maxLines = 1, softWrap = false)
-                    Column(Modifier.weight(1f)) {
-                        Text(spot.name, style = Theme.body, color = Theme.ink)
-                        if (spot.detail != null) Muted(spot.detail)
-                    }
-                    if (spot.id == selected) Icon(Icons.Outlined.Check, null, tint = Theme.accent)
-                }
-            }
-        }
+    HomeSheet(title, onClose, isFull = true, stringResource(R.string.close)) {
+        PlaceList(
+            spots.map { PlaceOption(it.id, it.code, it.name, it.detail) }, selected, stringResource(R.string.search_places), stringResource(R.string.nothing_found),
+            find = { typed, it -> Matcher(typed).matches(it.name, it.detail, it.code) },
+        ) { id -> spots.find { it.id == id }?.let(onPick) }
     }
 
 private fun TravelPlace.spot(area: String?) = Spot(id, name, listOfNotNull(detail, area).distinct().joinToString().ifEmpty { null }, code)
@@ -144,27 +116,32 @@ fun TripPlaces(model: RtlModel, networks: List<Network>) {
 
 /** How a trip is made, and the button that looks for it. */
 @Composable
-fun TripOptions(model: RtlModel, now: Now, modifier: Modifier = Modifier, onSearch: () -> Unit) = Column(modifier, Arrangement.spacedBy(16.dp)) {
+fun TripOptions(model: RtlModel, now: Now, modifier: Modifier = Modifier, onSearch: () -> Unit) = Column(modifier.padding(top = HomeStyle.gap), Arrangement.spacedBy(HomeStyle.gap)) {
     var sheet by remember { mutableStateOf<TripSheet?>(null) }
-    OptionTiles {
-        TripTile(model.round, stringResource(R.string.one_way), stringResource(R.string.return_trip)) { model.round = !model.round }
-        OptionTile(rememberVectorPainter(Icons.Outlined.People), pluralStringResource(R.plurals.travellers, model.count, model.count)) { sheet = TripSheet.PEOPLE }
-        OptionTile(
+    FieldRow {
+        TripField(stringResource(R.string.trip), model.round, stringResource(R.string.one_way), stringResource(R.string.return_trip)) { model.round = !model.round }
+        HomeField(stringResource(R.string.passengers), rememberVectorPainter(Icons.Outlined.People), pluralStringResource(R.plurals.travellers, model.count, model.count)) { sheet = TripSheet.PEOPLE }
+    }
+    FieldRow {
+        HomeField(
+            stringResource(R.string.departing_on),
             rememberVectorPainter(Icons.Outlined.CalendarMonth),
             model.date?.takeIf { it > now.date }?.format(SHORT_DATE) ?: stringResource(R.string.today),
+            showsArrow = true,
         ) { sheet = TripSheet.DATE }
     }
-    BeaconButton(
+    HomeButton(
         stringResource(if (model.mode == Mode.FERRIES) R.string.search_ferries else R.string.search_buses),
-        onSearch,
-        Modifier.morph("action"),
+        Modifier.padding(top = 4.dp).morph("action"),
         enabled = model.from != null && model.to != null,
         busy = model.searching,
+        onClick = onSearch,
     )
     if (model.noRoute) Muted(stringResource(R.string.no_direct), Modifier.fillMaxWidth(), TextAlign.Center)
     when (sheet) {
-        TripSheet.PEOPLE -> ChoiceSheet(stringResource(R.string.passengers), stringResource(R.string.done), { sheet = null }) {
-            StepperRow(stringResource(R.string.passengers), model.count, 1..MOST_PEOPLE) { model.count = it }
+        TripSheet.PEOPLE -> HomeSheet(stringResource(R.string.passengers), { sheet = null }, close = stringResource(R.string.close)) {
+            CountRow(stringResource(R.string.passengers), model.count, 1..MOST_PEOPLE) { model.count = it }
+            HomeButton(stringResource(R.string.done)) { sheet = null }
         }
         TripSheet.DATE -> DateSheet(
             stringResource(R.string.date), stringResource(R.string.done), model.date?.coerceAtLeast(now.date) ?: now.date, now.date, onClose = { sheet = null },
@@ -176,19 +153,14 @@ fun TripOptions(model: RtlModel, now: Now, modifier: Modifier = Modifier, onSear
 private enum class TripSheet { PEOPLE, DATE }
 
 private const val MOST_PEOPLE = 10
-private val SHORT_DATE = DateTimeFormatter.ofPattern("d-M-yy", Locale.UK)
+private val SHORT_DATE = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK)
 
-/** The wallet with the tickets that can still be used, as flights have it. It opens the list of all of them. */
+/** The tickets that can still be used: those of every service, or only of this page when nobody knows the others. */
 @Composable
 fun YourTickets(model: RtlModel, modifier: Modifier = Modifier) {
+    val place = modifier.padding(start = Theme.gutter, end = Theme.gutter, top = 26.dp)
+    LocalActiveTickets.current?.let { return it(place) }
     val kept by model.wallet.tickets.collectAsState()
     val (old, current) = kept.filter { it.paid && it.service.isIn(model.mode) }.partition { it.expired(System.currentTimeMillis()) }
-    Wallet(
-        current.map { inWallet(it) },
-        stringResource(R.string.your_tickets) + ", ${current.size}",
-        if (old.isEmpty()) stringResource(R.string.no_bought) to stringResource(if (model.mode == Mode.BUSES) R.string.no_bus_tickets else R.string.no_ferry_tickets)
-        else stringResource(R.string.no_current) to stringResource(R.string.no_current_detail),
-        modifier.padding(start = Theme.gutter, end = Theme.gutter, top = 28.dp),
-        { model.choose(Tab.TICKETS) }.takeIf { old.isNotEmpty() || current.isNotEmpty() },
-    )
+    ActiveTickets(current.map { it.active { model.open(Screen.Bought(it.id)) } }, place, { model.choose(Tab.TICKETS) }.takeIf { old.isNotEmpty() || current.isNotEmpty() })
 }

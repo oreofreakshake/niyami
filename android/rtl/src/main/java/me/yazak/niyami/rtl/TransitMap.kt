@@ -71,6 +71,7 @@ import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.PropertyFactory as P
 import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.layers.TransitionOptions
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -94,6 +95,8 @@ data class MapScene(
     val selected: LngLat? = null,
     val vehicles: List<MapVehicle> = emptyList(),
     val boats: Boolean = false,
+    /** The vehicle is a taxi that was ordered. */
+    val taxi: Boolean = false,
     val focus: Focus? = null,
 )
 
@@ -129,6 +132,15 @@ private const val POINTER = "vehicle-pointer"
 private const val PAUSE = "vehicle-pause"
 private const val ACCURACY = "accuracy"
 private const val ME = "me"
+private const val BLIP = "me-blip"
+
+/** How long a blip takes to spread from the visitor's place, and the rest before the next one. */
+private const val BLIP_NANOS = 1_800_000_000L
+private const val BLIP_REST = 500L
+
+/** From the edge of the dot to where it is gone. */
+private const val BLIP_FROM = 8f
+private const val BLIP_TO = 38f
 
 private fun LngLat.toPoint(): Point = Point.fromLngLat(lng, lat)
 
@@ -151,6 +163,8 @@ fun TransitMap(
     onStop: (String) -> Unit,
     onView: (Bounds) -> Unit,
     modifier: Modifier = Modifier,
+    /** Set while a tap chooses a place instead of a stop. */
+    onTap: ((LngLat) -> Unit)? = null,
     /** False while flights can still be seen through it. A layer can't hide it, as it draws on a surface of its own. */
     visible: Boolean = true,
     /** True while something covers it, so that vehicles need not move. */
@@ -165,6 +179,7 @@ fun TransitMap(
     val latestOnStop by rememberUpdatedState(onStop)
     val latestOnFollow by rememberUpdatedState(onFollow)
     val latestOnView by rememberUpdatedState(onView)
+    val latestOnTap by rememberUpdatedState(onTap)
     val latestFollowed by rememberUpdatedState(followed)
     val latestCovered by rememberUpdatedState(with(density) { covered.toPx() })
     /** Whether the visitor moved the map since it last went somewhere. */
@@ -193,6 +208,10 @@ fun TransitMap(
             if (current == null) return@OnMapClickListener false
             if (me.problem != null) {
                 me.choose(LngLat(at.longitude, at.latitude))
+                return@OnMapClickListener true
+            }
+            latestOnTap?.let {
+                it(LngLat(at.longitude, at.latitude))
                 return@OnMapClickListener true
             }
             val tap = current.projection.toScreenLocation(at)
@@ -303,12 +322,19 @@ fun TransitMap(
         style?.show(ACCURACY, listOfNotNull(place?.accuracy?.let { circle(place.point, it) }))
     }
 
-    LaunchedEffect(map, style, scene.boats) {
+    val hasPlace = me.place != null
+    LaunchedEffect(style, hasPlace) { if (hasPlace) blip(context, style ?: return@LaunchedEffect) { isHidden } }
+
+    LaunchedEffect(map, style, scene.boats, scene.taxi) {
         animateVehicles(
             context,
             map ?: return@LaunchedEffect,
             style ?: return@LaunchedEffect,
-            scene.boats,
+            when {
+                scene.taxi -> R.drawable.ic_taxi
+                scene.boats -> R.drawable.ic_boat
+                else -> null
+            },
             vehicles = { latestScene.vehicles },
             followed = { latestFollowed },
             busy = { zooming || System.nanoTime() < arrives },
@@ -349,7 +375,9 @@ fun TransitMap(
         before = focus
         touched = false
         val padding = with(density) {
-            intArrayOf(56.dp.roundToPx(), (topInset + 40.dp).roundToPx(), 72.dp.roundToPx(), latestCovered.toInt() + 40.dp.roundToPx())
+            // Closer to the edges when a tall sheet leaves little of the map.
+            val margin = minOf(40.dp.toPx(), (view.height - topInset.toPx() - latestCovered) / 5).coerceAtLeast(0f).toInt()
+            intArrayOf(56.dp.roundToPx(), topInset.roundToPx() + margin, 72.dp.roundToPx(), latestCovered.toInt() + margin)
         }
         val spread = points.maxOf { metres(it, points.first()) }
         val update = if (spread < 200) {
@@ -449,7 +477,8 @@ private suspend fun animateVehicles(
     context: Context,
     map: MapLibreMap,
     style: Style,
-    boats: Boolean,
+    /** What boats and taxis look like. Buses have a picture of their own. */
+    icon: Int?,
     vehicles: () -> List<MapVehicle>,
     followed: () -> String?,
     /** True while the map moves by itself or by the visitor's fingers. */
@@ -514,11 +543,11 @@ private suspend fun animateVehicles(
             val line = item.vehicle.line
             // One that has not moved yet is seen from its side.
             val (view, turn) = busView(item.course ?: 90.0)
-            val face = if (boats) "boat ${item.vehicle.color} ${line?.number.orEmpty()}" else "bus ${item.vehicle.color} $view"
+            val face = if (icon != null) "face $icon ${item.vehicle.color} ${line?.number.orEmpty()}" else "bus ${item.vehicle.color} $view"
             if (pictures.add(face)) {
                 style.addImage(
                     face,
-                    if (boats) vehicleFace(context, item.vehicle.color, line?.number, context.getDrawable(R.drawable.ic_boat))
+                    if (icon != null) vehicleFace(context, item.vehicle.color, line?.number, context.getDrawable(icon))
                     else busPicture(context, item.vehicle.color, view),
                 )
             }
@@ -526,9 +555,9 @@ private suspend fun animateVehicles(
             Feature.fromGeometry(item.point.toPoint()).apply {
                 addStringProperty("id", item.vehicle.vehicle.id)
                 addStringProperty("face", face)
-                if (boats) addStringProperty("base", if (points) POINTER else BASE)
-                addNumberProperty("turn", if (boats) 0.0 else turn)
-                if (!boats && line != null) addStringProperty("number", line.number)
+                if (icon != null) addStringProperty("base", if (points) POINTER else BASE)
+                addNumberProperty("turn", if (icon != null) 0.0 else turn)
+                if (icon == null && line != null) addStringProperty("number", line.number)
                 addNumberProperty("course", if (points) item.course else 0.0)
                 addBooleanProperty("stopped", item.stopped)
                 // Many at once would hide each other, so those are smaller.
@@ -567,6 +596,36 @@ private fun isMotionOff(context: Context) =
         android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
         1f,
     ) == 0f
+
+/**
+ * Lets a ring spread from the visitor's place, over and over, until it is cancelled. Drawing the map
+ * takes power, so it rests in between, and stops while something covers the map.
+ */
+private suspend fun blip(context: Context, style: Style, hidden: () -> Boolean) {
+    val layer = style.getLayerAs<CircleLayer>(BLIP) ?: return
+    if (isMotionOff(context)) return layer.setProperties(P.circleRadius(BLIP_TO / 2), P.circleOpacity(0.2f))
+    try {
+        while (true) {
+            if (hidden()) snapshotFlow(hidden).first { !it }
+            val start = withFrameNanos { it }
+            var drawn = 0L
+            while (!hidden()) {
+                val now = withFrameNanos { it }
+                val part = (now - start).toFloat() / BLIP_NANOS
+                if (part >= 1) break
+                if (now - drawn < FRAME_NANOS - 4_000_000) continue
+                drawn = now
+                // Quick at first, and slower as it fades.
+                val spread = 1 - (1 - part) * (1 - part)
+                layer.setProperties(P.circleRadius(BLIP_FROM + (BLIP_TO - BLIP_FROM) * spread), P.circleOpacity(0.45f * (1 - part)))
+            }
+            layer.setProperties(P.circleOpacity(0f))
+            delay(BLIP_REST)
+        }
+    } finally {
+        if (style.isFullyLoaded) layer.setProperties(P.circleOpacity(0f))
+    }
+}
 
 /** The area a position could be in. */
 private fun circle(center: LngLat, metres: Float): Feature {
@@ -699,6 +758,13 @@ private fun addLayers(context: Context, style: Style) {
             P.circleStrokeWidth(2f),
             P.circleStrokeColor(surface),
         ),
+    )
+    style.addLayer(
+        CircleLayer(BLIP, ME).withProperties(P.circleColor("#4b57d6"), P.circleOpacity(0f), P.circleRadius(BLIP_FROM)).apply {
+            // Each frame says where it is, which the map would otherwise ease towards.
+            circleRadiusTransition = TransitionOptions(0, 0)
+            circleOpacityTransition = TransitionOptions(0, 0)
+        },
     )
     style.addLayer(
         CircleLayer(ME, ME).withProperties(

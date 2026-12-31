@@ -1,17 +1,5 @@
 package me.yazak.niyami.rtl
 
-import me.yazak.niyami.support.LocalMorph
-import kotlin.math.roundToInt
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
-import kotlinx.coroutines.flow.first
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.BorderStroke
@@ -20,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -31,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -58,16 +48,25 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -84,9 +83,14 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import me.yazak.niyami.rtl.R
 import me.yazak.niyami.rtl.domain.FerrySchedules
 import me.yazak.niyami.rtl.domain.FerryTracking
@@ -96,6 +100,8 @@ import me.yazak.niyami.rtl.domain.LinePath
 import me.yazak.niyami.rtl.domain.LiveFerry
 import me.yazak.niyami.rtl.domain.LiveLine
 import me.yazak.niyami.rtl.domain.LngLat
+import me.yazak.niyami.rtl.domain.MALE_CITY
+import me.yazak.niyami.rtl.domain.Network
 import me.yazak.niyami.rtl.domain.Now
 import me.yazak.niyami.rtl.domain.Sailing
 import me.yazak.niyami.rtl.domain.Service
@@ -103,27 +109,24 @@ import me.yazak.niyami.rtl.domain.Stop
 import me.yazak.niyami.rtl.domain.StopBoard
 import me.yazak.niyami.rtl.domain.isServed
 import me.yazak.niyami.rtl.domain.island
+import me.yazak.niyami.rtl.domain.metres
+import me.yazak.niyami.rtl.domain.networksOf
+import me.yazak.niyami.rtl.domain.shortCode
 import me.yazak.niyami.rtl.domain.stopName
 import me.yazak.niyami.rtl.domain.stopsOf
 import me.yazak.niyami.rtl.domain.title
+import me.yazak.niyami.support.BOTTOM_BAR
+import me.yazak.niyami.support.HomeStyle
+import me.yazak.niyami.support.LocalMorph
 import me.yazak.niyami.support.NiyamiScreen
 import me.yazak.niyami.support.Theme
-import me.yazak.niyami.support.BOTTOM_BAR
-import me.yazak.niyami.rtl.domain.MALE_CITY
-import me.yazak.niyami.rtl.domain.Network
-import me.yazak.niyami.rtl.domain.networksOf
-import me.yazak.niyami.rtl.domain.metres
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.filled.LocalTaxi
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.text.style.TextAlign
-import me.yazak.niyami.support.paperBackground
+import me.yazak.niyami.taxi.ui.FollowTrip
+import me.yazak.niyami.taxi.ui.TaxiModel
+import me.yazak.niyami.taxi.ui.TaxiPage
+import me.yazak.niyami.taxi.ui.TaxiPages
+import me.yazak.niyami.taxi.ui.TaxiPanel
+import me.yazak.niyami.taxi.ui.TaxiPaymentScreen
+import me.yazak.niyami.taxi.ui.TaxiSearchSheet
 
 private const val MINUTE = 60_000L
 
@@ -135,7 +138,7 @@ private const val KEEP_LIVE = 12_000L
 
 /** RTL's buses and ferries, as one of Niyami's services. */
 @Composable
-fun RtlApp(onClose: () -> Unit, onFlights: () -> Unit = onClose, model: RtlModel = viewModel()) {
+fun RtlApp(onClose: () -> Unit, onFlights: () -> Unit = onClose, model: RtlModel = viewModel(), taxi: TaxiModel = viewModel()) {
     val rtl = model.rtl
     val screen = model.screen
     val now by produceState(Now.get()) {
@@ -161,7 +164,15 @@ fun RtlApp(onClose: () -> Unit, onFlights: () -> Unit = onClose, model: RtlModel
 
     val sheet = rememberSheet()
     val taxis = model.mode == Mode.TAXIS
-    val mapCovered = !wide && (!onMap || taxis || (screen is Screen.Home && sheet.rested == Rise.FULL && sheet.rise == Rise.FULL))
+    // The driver sees where the visitor waits.
+    LaunchedEffect(me.place) { taxi.here = me.place?.point?.toTaxi() }
+    // Trips are followed whatever else is open.
+    FollowTrip(taxi)
+    // A place is chosen in a sheet over the page.
+    val taxiPage = taxis && taxi.page != null && taxi.page != TaxiPage.SEARCH
+    val taxiCovers = taxiPage || taxi.payment != null
+    LaunchedEffect(taxiCovers) { model.taxiOpen = taxiCovers }
+    val mapCovered = !wide && (!onMap || taxiPage || (!taxis && screen is Screen.Home && sheet.rested == Rise.FULL && sheet.rise == Rise.FULL))
     // A route that was found shows on the map, below what is opened there.
     val shownLine = model.shownLine.takeIf { screen == Screen.Home() }
     val lineId = (screen as? Screen.Route)?.id ?: (screen as? Screen.Ticket)?.lineId ?: shownLine
@@ -211,9 +222,12 @@ fun RtlApp(onClose: () -> Unit, onFlights: () -> Unit = onClose, model: RtlModel
     }
     val search = { model.search(known, start, now) { sheet.to(Rise.PEEK) } }
     LaunchedEffect(model.wantsSearch) { if (model.wantsSearch) search() }
-    LaunchedEffect(sheet, wide) { snapshotFlow { !wide && sheet.rise == Rise.PEEK }.collect { model.mapOpen = it } }
+    LaunchedEffect(sheet, wide, taxis) { snapshotFlow { !wide && !taxis && sheet.rise == Rise.PEEK }.collect { model.mapOpen = it } }
+
+    val findPlaces = remember(stops) { taxiPlaces(stops) }
 
     val scene = when {
+        taxis -> taxiScene(taxi, found ?: model.lastPlace)
         ferry != null -> remember(ferry, tracking.data) {
             val color = ferry.color(lines.data.orEmpty())
             ferryScene(ferry, lines.data.orEmpty()).copy(vehicles = tracking.data?.boats.orEmpty().map { MapVehicle(it, color) })
@@ -237,10 +251,10 @@ fun RtlApp(onClose: () -> Unit, onFlights: () -> Unit = onClose, model: RtlModel
         }
         else -> {
             val vehicles = if (showFerries) allFerries else allBuses
-            val still = remember(inMode, taxis, area, board.data, stopId, lines.data, here, found != null) {
+            val still = remember(inMode, area, board.data, stopId, lines.data, here, found != null) {
             val open = board.data?.stop
             MapScene(
-                stops = if (taxis) emptyList() else inMode.map { MapStop(it.id, stopName(it.service, it.name).name, it.point) },
+                stops = inMode.map { MapStop(it.id, stopName(it.service, it.name).name, it.point) },
                 selected = open?.point,
                 focus = when {
                     open != null -> Focus("stop ${open.id}", listOf(open.point))
@@ -283,7 +297,7 @@ fun RtlApp(onClose: () -> Unit, onFlights: () -> Unit = onClose, model: RtlModel
         saved.SaveableStateProvider(key) {
             // Only the search has twins on the page for flights.
             CompositionLocalProvider(LocalMorph provides LocalMorph.current.takeIf { screen is Screen.Home }) { when (screen) {
-                is Screen.Home -> Column(Modifier.fillMaxSize().paperBackground().statusBarsPadding()) {
+                is Screen.Home -> Column(Modifier.fillMaxSize().background(HomeStyle.page).statusBarsPadding()) {
                     when (screen.tab) {
                         Tab.TICKETS -> TicketsScreen(model, model::back)
                         else -> {
@@ -320,9 +334,11 @@ fun RtlApp(onClose: () -> Unit, onFlights: () -> Unit = onClose, model: RtlModel
         }
     }
 
+    val taxiPages: @Composable () -> Unit = { TaxiPages(taxi) }
+
     val paymentUrl = model.paymentUrl
     // Screen readers should not reach what is behind the payment.
-    val behind = if (paymentUrl == null) Modifier else Modifier.clearAndSetSemantics {}
+    val behind = if (paymentUrl == null && taxi.payment == null) Modifier else Modifier.clearAndSetSemantics {}
     val arrival = rememberArrival()
     // Until here the flights still show, and from here the map does.
     val arrived by remember(arrival) { derivedStateOf { arrival.value >= TURN } }
@@ -353,6 +369,7 @@ fun RtlApp(onClose: () -> Unit, onFlights: () -> Unit = onClose, model: RtlModel
                 onStop = { model.open(Screen.StopBoard(it)) },
                 onView = { inView = it },
                 Modifier.fillMaxSize(),
+                onTap = if (taxis && taxi.onMap) ({ taxi.tap(it.toTaxi()) }) else null,
                 visible = arrived,
                 hidden = mapCovered,
             )
@@ -362,7 +379,7 @@ fun RtlApp(onClose: () -> Unit, onFlights: () -> Unit = onClose, model: RtlModel
             Overlay(me, modifier) {
                 // The card of a found route shows it by itself.
                 if (followedVehicle != null && shownLine == null) {
-                    Following(followedVehicle, scene.boats, model::open) { followed = null }
+                    Following(followedVehicle, scene, model::open) { followed = null }
                 }
             }
         }
@@ -379,12 +396,7 @@ fun RtlApp(onClose: () -> Unit, onFlights: () -> Unit = onClose, model: RtlModel
                 )
             }
         }
-        if (taxis) {
-            Column(Modifier.fillMaxSize().graphicsLayer { alpha = arrival.value }.paperBackground().statusBarsPadding()) {
-                ServiceBar(ServiceTab.TAXI, onSelect = choose)
-                Taxis()
-            }
-        } else if (wide) {
+        if (wide) {
             // Beside the map on wide screens.
             Row(Modifier.fillMaxSize().graphicsLayer { alpha = arrival.value }.background(Theme.paper)) {
                 Column(
@@ -392,7 +404,14 @@ fun RtlApp(onClose: () -> Unit, onFlights: () -> Unit = onClose, model: RtlModel
                         .width(360.dp)
                         .fillMaxHeight()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start)),
-                ) { page() }
+                ) {
+                    if (!taxis) page()
+                    else if (taxiPage) taxiPages()
+                    else Column(Modifier.fillMaxSize().background(HomeStyle.page).statusBarsPadding()) {
+                        ServiceBar(ServiceTab.TAXI, onSelect = choose)
+                        TaxiPanel(taxi, ::shortCode, Modifier.padding(bottom = BOTTOM_BAR))
+                    }
+                }
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     map(0.dp)
                     overlay(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End)))
@@ -411,6 +430,16 @@ fun RtlApp(onClose: () -> Unit, onFlights: () -> Unit = onClose, model: RtlModel
                 if (onMap && arrived) overlay(Modifier.padding(top = top).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)))
             }
             when {
+                taxiPage -> Surface(Modifier.fillMaxSize(), color = Theme.paper) { taxiPages() }
+                taxis && atHome -> {
+                    TaxiHome(taxi, arrival::value, top, onCovered = { dock = it }) { MapCredit(Modifier) }
+                    ServiceBar(
+                        ServiceTab.TAXI,
+                        Modifier.graphicsLayer { alpha = (arrival.value / TURN).coerceIn(0f, 1f) }
+                            .padding(top = status).onSizeChanged { bar = with(density) { it.height.toDp() } },
+                        onSelect = choose,
+                    )
+                }
                 atHome -> HomeSheet(sheet, arrival::value, status, bar, { bar = it }, choose, model.found != null || model.noRoute, cards, onCovered = { dock = it }) { measured ->
                     saved.SaveableStateProvider("sheet") {
                         BrowseScreen(model, lines, stops, known, here, liveFerries.data.orEmpty(), now, sheet, search, settled, measured)
@@ -433,24 +462,12 @@ fun RtlApp(onClose: () -> Unit, onFlights: () -> Unit = onClose, model: RtlModel
         }
     }
     if (paymentUrl != null) PaymentScreen(paymentUrl, line.data?.line, model)
+    if (taxis) TaxiSearchSheet(taxi, found?.toTaxi(), findPlaces)
+    TaxiPaymentScreen(taxi)
 }
 
 /** Where the flights stop showing and the map starts, on the way from one to the other. */
 private const val TURN = 0.35f
-
-/** There is nobody to order one from yet, and the page says so. */
-@Composable
-private fun Taxis() = Column(
-    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp).padding(bottom = BOTTOM_BAR + 48.dp),
-    Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-    Alignment.CenterHorizontally,
-) {
-    Box(Modifier.size(72.dp).background(Theme.surface, CircleShape).border(1.dp, Theme.line, CircleShape), Alignment.Center) {
-        Icon(Icons.Filled.LocalTaxi, null, Modifier.size(30.dp), tint = Theme.inkFaint)
-    }
-    Text(stringResource(R.string.no_taxis), style = Theme.heading(20), color = Theme.ink, textAlign = TextAlign.Center)
-    Text(stringResource(R.string.no_taxis_detail), Modifier.widthIn(max = 280.dp), style = Theme.body, color = Theme.inkDim, textAlign = TextAlign.Center)
-}
 
 /**
  * The page, which covers the map below the services until it is pulled down. Then only where the
@@ -492,12 +509,11 @@ private fun HomeSheet(
     }
     // The services stay where they are, and the page behind them goes.
     Box(Modifier.fillMaxWidth().graphicsLayer { alpha = (arrival() / TURN).coerceIn(0f, 1f) }) {
-        Box(Modifier.matchParentSize().drawBehind { drawRect(Theme.paper, alpha = (1 - sheet.opened * 4).coerceIn(0f, 1f)) })
+        Box(Modifier.matchParentSize().drawBehind { drawRect(HomeStyle.page, alpha = (1 - sheet.opened * 4).coerceIn(0f, 1f)) })
         ServiceBar(
             ServiceTab.RTL,
             Modifier.padding(top = status).onSizeChanged { onBar(with(density) { it.height.toDp() }) },
-            overMap = open,
-            onChoose,
+            onSelect = onChoose,
         )
     }
     val top = { sheet.top ?: full }
@@ -512,7 +528,7 @@ private fun HomeSheet(
             .drawBehind {
                 // Square while it joins the services above it.
                 val round = CornerRadius(SHEET_CORNER.toPx() * (sheet.opened * 8).coerceIn(0f, 1f))
-                drawRoundRect(Brush.verticalGradient(listOf(Theme.paper, Theme.paperDeep)), size = Size(size.width, size.height + SHEET_CORNER.toPx()), cornerRadius = round)
+                drawRoundRect(HomeStyle.page, size = Size(size.width, size.height + SHEET_CORNER.toPx()), cornerRadius = round)
             },
     )
     Box(
@@ -569,11 +585,15 @@ private fun StarButton(saved: Boolean, onSave: () -> Unit) = IconButton(onSave) 
 
 /** Says which vehicle the map goes along with. */
 @Composable
-private fun Following(vehicle: MapVehicle, boat: Boolean, onOpen: (Screen) -> Unit, onStop: () -> Unit) {
+private fun Following(vehicle: MapVehicle, scene: MapScene, onOpen: (Screen) -> Unit, onStop: () -> Unit) {
     Surface(shape = RoundedCornerShape(16.dp), color = Theme.surface, border = BorderStroke(1.dp, Theme.line)) {
         Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (boat) stringResource(R.string.following_boat, vehicle.vehicle.id) else stringResource(R.string.following_bus, vehicle.vehicle.id),
+                when {
+                    scene.taxi -> stringResource(R.string.following_taxi)
+                    scene.boats -> stringResource(R.string.following_boat, vehicle.vehicle.id)
+                    else -> stringResource(R.string.following_bus, vehicle.vehicle.id)
+                },
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 style = Theme.caption,
             )

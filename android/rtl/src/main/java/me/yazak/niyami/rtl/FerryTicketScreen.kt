@@ -1,14 +1,5 @@
 package me.yazak.niyami.rtl
 
-import androidx.compose.material.icons.outlined.CalendarMonth
-import me.yazak.niyami.support.ChoiceSheet
-import me.yazak.niyami.support.DateSheet
-import androidx.compose.material.icons.Icons
-import me.yazak.niyami.support.OptionTile
-import me.yazak.niyami.support.OptionTiles
-import androidx.compose.material.icons.outlined.People
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -31,6 +22,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.People
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,6 +41,7 @@ import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -85,11 +80,17 @@ import me.yazak.niyami.rtl.domain.suggestSeats
 import me.yazak.niyami.rtl.domain.title
 import me.yazak.niyami.rtl.domain.withoutDetours
 import me.yazak.niyami.support.BottomAction
+import me.yazak.niyami.support.CountRow
 import me.yazak.niyami.support.DateRow
+import me.yazak.niyami.support.DateSheet
+import me.yazak.niyami.support.FieldRow
 import me.yazak.niyami.support.FormSection
+import me.yazak.niyami.support.HomeButton
+import me.yazak.niyami.support.HomeField
+import me.yazak.niyami.support.HomeLink
+import me.yazak.niyami.support.HomeSheet
 import me.yazak.niyami.support.PickerRow
 import me.yazak.niyami.support.RowDivider
-import me.yazak.niyami.support.StepperRow
 import me.yazak.niyami.support.TextRow
 import me.yazak.niyami.support.Theme
 
@@ -269,16 +270,17 @@ private fun SailingStep(form: FerryForm, now: Now, model: RtlModel) {
     val date = form.day(now)
     val all = form.counts.values.sum()
     var sheet by remember { mutableStateOf<SailingSheet?>(null) }
-    OptionTiles {
-        OptionTile(rememberVectorPainter(Icons.Outlined.People), pluralStringResource(R.plurals.people, all, all)) { sheet = SailingSheet.PEOPLE }
-        OptionTile(rememberVectorPainter(Icons.Outlined.CalendarMonth), date.format(TILE_DATE)) { sheet = SailingSheet.DATE }
-        OptionTile(rememberVectorPainter(Icons.Outlined.Schedule), stringResource(R.string.times)) {
-            model.open(Screen.Route(form.line.id, timetable = true, full = true))
-        }
+    FieldRow {
+        HomeField(stringResource(R.string.passengers), rememberVectorPainter(Icons.Outlined.People), pluralStringResource(R.plurals.people, all, all)) { sheet = SailingSheet.PEOPLE }
+        HomeField(stringResource(R.string.departing_on), rememberVectorPainter(Icons.Outlined.CalendarMonth), date.format(TILE_DATE)) { sheet = SailingSheet.DATE }
     }
+    HomeLink(stringResource(R.string.times)) { model.open(Screen.Route(form.line.id, timetable = true, full = true)) }
     form.trips?.takeIf { it.isNotEmpty() }?.let { Muted(stringResource(R.string.ferry_sails, form.line.number, daysText(it))) }
     when (sheet) {
-        SailingSheet.PEOPLE -> ChoiceSheet(stringResource(R.string.passengers), stringResource(R.string.done), { sheet = null }) { Column(Modifier.padding(horizontal = 4.dp)) { Travellers(form) } }
+        SailingSheet.PEOPLE -> HomeSheet(stringResource(R.string.passengers), { sheet = null }, close = stringResource(R.string.close)) {
+            Column { Travellers(form) }
+            HomeButton(stringResource(R.string.done)) { sheet = null }
+        }
         SailingSheet.DATE -> DateSheet(
             stringResource(R.string.date), stringResource(R.string.done), date, now.date, now.date.plusDays(DAYS_AHEAD), { sheet = null },
         ) { form.date = it }
@@ -310,12 +312,11 @@ private fun Travellers(form: FerryForm) {
     val all = form.counts.values.sum()
     val shared = all - form.seated
     form.rules.types.forEachIndexed { index, type ->
-        if (index > 0) RowDivider()
         val count = form.count(type)
         // Each of those without a seat shares one, and somebody has to have a seat.
         val least = if (type.hasSeat) (count - form.seated + maxOf(shared, 1)).coerceAtLeast(0) else 0
         val more = all < form.rules.maxPassengers && (type.hasSeat || shared < form.seated)
-        StepperRow(
+        CountRow(
             if (type.name == "Regular") stringResource(R.string.passengers) else stringResource(R.string.passenger_types, type.name),
             count,
             least..(if (more) count + 1 else count),

@@ -32,7 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -56,8 +55,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -74,10 +73,12 @@ import me.yazak.niyami.rtl.domain.BoughtTicket
 import me.yazak.niyami.rtl.domain.Pass
 import me.yazak.niyami.rtl.domain.Service
 import me.yazak.niyami.rtl.domain.shortCode
+import me.yazak.niyami.support.ActiveTicket
+import me.yazak.niyami.support.DialogAction
 import me.yazak.niyami.support.FormSection
+import me.yazak.niyami.support.HomeDialog
 import me.yazak.niyami.support.RowDivider
 import me.yazak.niyami.support.Theme
-import me.yazak.niyami.support.WalletTicket
 
 private val WHEN = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.UK).withZone(ZoneId.of("Indian/Maldives"))
 
@@ -149,30 +150,47 @@ private fun TicketPass(ticket: BoughtTicket, expired: Boolean, strong: Boolean, 
     )
 }
 
-/** What shows of it in the wallet under the search. */
+private val DAY = DateTimeFormatter.ofPattern("d MMM", Locale.UK).withZone(ZoneId.of("Indian/Maldives"))
+
+/** Where it goes, or what it is for when RTL doesn't say. */
 @Composable
-internal fun inWallet(ticket: BoughtTicket): WalletTicket {
-    val boat = ticket.service != Service.BUS
-    val from = ticket.from
-    val to = ticket.to
-    val until = ticket.until
-    val trip = from != null && to != null
-    return WalletTicket(
-        names = if (trip) shortCode(from) to shortCode(to)
-        else stringResource(if (boat) R.string.ferry_short else R.string.bus_short) to stringResource(R.string.rtl_short),
-        details = if (trip) from to to else "" to "",
-        date = until?.let { stringResource(R.string.until, moment(it)) } ?: moment(ticket.boughtAt),
-        icon = painterResource(if (boat) R.drawable.ic_boat else R.drawable.ic_bus),
+fun BoughtTicket.trip(): String {
+    val from = from
+    val to = to
+    return if (from != null && to != null) "$from – $to" else name()
+}
+
+@Composable
+fun BoughtTicket.validity() = until?.let { stringResource(R.string.valid_until, DAY.format(Instant.ofEpochMilli(it))) }
+    ?: stringResource(R.string.bought_at, DAY.format(Instant.ofEpochMilli(boughtAt)))
+
+/** What shows of it under the search. */
+@Composable
+fun BoughtTicket.active(onOpen: () -> Unit): ActiveTicket {
+    val boat = service != Service.BUS
+    val from = from
+    val to = to
+    val kind = stringResource(if (boat) R.string.ferry_short else R.string.bus_short)
+    return ActiveTicket(
+        id,
+        if (number.isBlank()) stringResource(if (boat) R.string.ferry else R.string.bus) else stringResource(if (boat) R.string.ferry else R.string.bus) + " " + number,
+        validity(),
+        if (from != null && to != null) shortCode(from) to shortCode(to) else kind to stringResource(R.string.rtl_short),
+        if (from != null && to != null) from to to else "" to "",
+        painterResource(if (boat) R.drawable.ic_boat else R.drawable.ic_bus),
+        price ?: (stringResource(R.string.booking) + " " + id),
+        hasCode = true,
+        onOpen = onOpen,
     )
 }
 
 /** One purchase: the codes to show on board, and what RTL printed with them. */
 @Composable
-fun BoughtScreen(id: String, model: RtlModel) {
+fun BoughtScreen(id: String, model: RtlModel, onGone: () -> Unit = model::back) {
     val tickets by model.wallet.tickets.collectAsState()
     val fetching by model.wallet.fetching.collectAsState()
     val ticket = tickets.find { it.id == id }
-        ?: return Notice(stringResource(R.string.no_bought), action = stringResource(R.string.back), onAction = model::back)
+        ?: return Notice(stringResource(R.string.no_bought), action = stringResource(R.string.back), onAction = onGone)
     val document = remember(ticket, id in fetching) { model.wallet.document(id) }
     val expired = ticket.expired(System.currentTimeMillis())
     var original by rememberSaveable { mutableStateOf(false) }
@@ -259,17 +277,16 @@ fun BoughtScreen(id: String, model: RtlModel) {
     }
 
     if (removing) {
-        AlertDialog(
-            onDismissRequest = { removing = false },
-            title = { Text(stringResource(R.string.remove_ticket)) },
-            text = { Text(stringResource(R.string.remove_ticket_detail)) },
-            confirmButton = {
-                TextButton({
-                    removing = false
-                    model.removeTicket(id)
-                }) { Text(stringResource(R.string.remove), color = Theme.error) }
-            },
-            dismissButton = { TextButton({ removing = false }) { Text(stringResource(R.string.cancel)) } },
+        HomeDialog(
+            stringResource(R.string.remove_ticket),
+            stringResource(R.string.remove_ticket_detail),
+            listOf(DialogAction(stringResource(R.string.remove)) {
+                removing = false
+                model.removeTicket(id)
+                onGone()
+            }),
+            stringResource(R.string.cancel),
+            onCancel = { removing = false },
         )
     }
 }

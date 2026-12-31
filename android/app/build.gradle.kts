@@ -63,6 +63,7 @@ dependencies {
     // The one that Compose brings can't run on Android 16 and later.
     androidTestImplementation(libs.espresso)
     androidTestImplementation(project(":rtl:data"))
+    androidTestImplementation(project(":taxi"))
     androidTestImplementation(libs.pdfbox)
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.mockwebserver)

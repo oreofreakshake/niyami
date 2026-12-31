@@ -39,7 +39,7 @@ private val PERMISSIONS = arrayOf(
 /** [accuracy] is in metres, or null when the visitor chose the place on the map. */
 data class MyPlace(val point: LngLat, val accuracy: Float?)
 
-/** The visitor's position, followed as they move. It never leaves the phone. */
+/** The visitor's position, followed as they move. It only leaves the phone for a taxi: as a place they chose, or for the driver of an open trip. */
 @Stable
 class Me(private val ask: () -> Unit) {
     var place by mutableStateOf<MyPlace?>(null)

@@ -1,5 +1,6 @@
 package me.yazak.niyami
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -7,7 +8,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.isImeVisible
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -31,8 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Flight
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,27 +53,29 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
+import me.yazak.niyami.rtl.BoughtScreen
 import me.yazak.niyami.rtl.Mode
 import me.yazak.niyami.rtl.RtlApp
 import me.yazak.niyami.rtl.RtlModel
 import me.yazak.niyami.rtl.RtlServices
 import me.yazak.niyami.rtl.ServiceTab
-import me.yazak.niyami.rtl.domain.Service
+import me.yazak.niyami.rtl.active
+import me.yazak.niyami.rtl.domain.BoughtTicket
+import me.yazak.niyami.support.ActiveTickets
 import me.yazak.niyami.support.BOTTOM_BAR
 import me.yazak.niyami.support.BottomBar
+import me.yazak.niyami.support.HomeSheet
+import me.yazak.niyami.support.HomeStyle
+import me.yazak.niyami.support.LocalActiveTickets
 import me.yazak.niyami.support.MorphPage
 import me.yazak.niyami.support.MorphRoot
 import me.yazak.niyami.support.NavTab
@@ -90,20 +89,29 @@ import me.yazak.niyami.support.paperBackground
 internal fun Home(b: Booking, rtlModel: () -> RtlModel) {
     var rtl by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(NavTab.HOME) }
+    val context = LocalContext.current
+    val news = remember { News(context) }
+    val rides by remember { RtlServices.get(context).wallet }.tickets.collectAsState()
+    var flight by remember { mutableStateOf<FlightTicket?>(null) }
+    var ride by rememberSaveable { mutableStateOf<String?>(null) }
     // Saved passengers open from the account, and lead back to it.
     val editing = tab == NavTab.ACCOUNT && b.screen in listOf(Screen.Saved, Screen.Edit)
     val covered = tab != NavTab.HOME && !editing
     val service = rtl && !editing
+    fun start(next: ServiceTab) {
+        if (next == ServiceTab.FLIGHTS) b.open()
+        else rtlModel().run { openPage(if (next == ServiceTab.TAXI) Mode.TAXIS else lastMode) }
+        rtl = next != ServiceTab.FLIGHTS
+        tab = NavTab.HOME
+    }
+    CompositionLocalProvider(
+        LocalActiveTickets provides { place -> EveryActiveTicket(b.tickets.all, rides, place, { flight = it }, { ride = it.id }) { tab = NavTab.ACTIVITY } },
+    ) {
     MorphRoot {
         // Buses and ferries cover flights, which stay composed because they hold the browser.
         Box(if (service || covered) Modifier.clearAndSetSemantics {} else Modifier) {
             CompositionLocalProvider(LocalContentColor provides Ink) {
-                App(b, shown = !service) { next ->
-                    if (next != ServiceTab.FLIGHTS) {
-                        rtlModel().run { openPage(if (next == ServiceTab.TAXI) Mode.TAXIS else lastMode) }
-                        rtl = true
-                    }
-                }
+                App(b, shown = !service) { next -> if (next != ServiceTab.FLIGHTS) start(next) }
             }
         }
         // They draw their own way in and out.
@@ -128,11 +136,15 @@ internal fun Home(b: Booking, rtlModel: () -> RtlModel) {
         NiyamiTheme { Box(Modifier.fillMaxSize()) {
             AnimatedVisibility(covered, enter = fadeIn(), exit = fadeOut()) {
                 BackHandler(covered) { tab = NavTab.HOME }
-                Box(Modifier.fillMaxSize().paperBackground().pointerInput(Unit) {}) {
-                    // What is fading out stays what it was.
-                    var last by remember { mutableStateOf(tab) }
-                    if (covered) last = tab
-                    if (last == NavTab.LOGS) Logs(b.tickets.all) else Account(b)
+                // What is fading out stays what it was.
+                var last by remember { mutableStateOf(tab) }
+                if (covered) last = tab
+                Box(Modifier.fillMaxSize().then(if (last == NavTab.ACCOUNT) Modifier.paperBackground() else Modifier.background(HomeStyle.page)).pointerInput(Unit) {}) {
+                    when (last) {
+                        NavTab.ACTIVITY -> Activity(b.tickets.all, rides, ::start, { flight = it }) { ride = it.id }
+                        NavTab.INBOX -> Inbox(news)
+                        else -> Account(b)
+                    }
                 }
             }
             val atRoot = covered || if (service) rtlModel().isAtRoot else b.screen == Screen.Search && !b.browser && (b.busy.isEmpty() || b.connecting)
@@ -141,59 +153,50 @@ internal fun Home(b: Booking, rtlModel: () -> RtlModel) {
                 Modifier.align(Alignment.BottomCenter),
                 enter = fadeIn() + slideInVertically { it },
                 exit = fadeOut() + slideOutVertically { it },
-            ) { BottomBar(tab, Modifier.navigationBarsPadding().padding(bottom = 10.dp)) { tab = it } }
+            ) { BottomBar(tab, news = news.unread) { tab = it } }
         } }
     }
+    }
+    NiyamiTheme {
+        flight?.let { FlightSheet(it) { flight = null } }
+        ride?.let { id ->
+            HomeSheet("Your ticket", { ride = null }, isFull = true) { BoughtScreen(id, rtlModel(), onGone = { ride = null }) }
+        }
+    }
+}
+
+/** The tickets of every service that can still be used, the soonest first. */
+@Composable
+private fun EveryActiveTicket(
+    flights: List<FlightTicket>, rides: List<BoughtTicket>, modifier: Modifier,
+    onFlight: (FlightTicket) -> Unit, onRide: (BoughtTicket) -> Unit, onSeeAll: () -> Unit,
+) {
+    val now = System.currentTimeMillis()
+    val zone = ZoneId.of("Indian/Maldives")
+    val soon = flights.filter { it.date >= LocalDate.now() }.map { it.date.atStartOfDay(zone).toInstant().toEpochMilli() to it.active { onFlight(it) } } +
+        rides.filter { it.paid && !it.expired(now) }.map { (it.until ?: it.boughtAt) to it.active { onRide(it) } }
+    ActiveTickets(soon.sortedBy { it.first }.map { it.second }, modifier, onSeeAll.takeIf { flights.isNotEmpty() || rides.any { it.paid } })
+}
+
+/** One of the pages that every service shares, with its title. */
+@Composable
+internal fun HomePage(title: String, content: @Composable ColumnScope.() -> Unit) = Column(
+    Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
+        .padding(horizontal = Theme.gutter).padding(top = 16.dp, bottom = BOTTOM_BAR + 24.dp),
+    Arrangement.spacedBy(8.dp),
+) {
+    Text(title, Modifier.semantics { heading() }, style = Theme.heading(28), color = HomeStyle.ink)
+    content()
 }
 
 @Composable
 private fun Shared(title: String, content: @Composable ColumnScope.() -> Unit) = Column(
     Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
-        .padding(horizontal = Theme.gutter).padding(top = 16.dp, bottom = BOTTOM_BAR + 16.dp),
+        .padding(horizontal = Theme.gutter).padding(top = 16.dp, bottom = BOTTOM_BAR + 24.dp),
     Arrangement.spacedBy(16.dp),
 ) {
     Text(title, Modifier.semantics { heading() }, style = Theme.display, color = Theme.ink)
     content()
-}
-
-private class Attempt(val icon: Painter, val turn: Float, val title: String, val detail: String, val state: String)
-
-private val BOUGHT = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK).withZone(ZoneId.of("Indian/Maldives"))
-
-/** Every ticket this phone has kept, and the orders at RTL that were never paid. */
-@Composable
-internal fun Logs(flights: List<FlightTicket>) {
-    val context = LocalContext.current
-    val wallet = remember { RtlServices.get(context).wallet }
-    val rides by wallet.tickets.collectAsState()
-    val plane = rememberVectorPainter(Icons.Default.Flight)
-    val bus = painterResource(me.yazak.niyami.rtl.R.drawable.ic_bus)
-    val boat = painterResource(me.yazak.niyami.rtl.R.drawable.ic_boat)
-    val all = flights.map { Attempt(plane, 90f, "${it.from} – ${it.to}", "${it.day}, ${it.reference}", if (it.confirmed) "Booked" else "Not confirmed") } +
-        rides.map {
-            Attempt(
-                if (it.service == Service.BUS) bus else boat, 0f,
-                it.title ?: it.passes.firstOrNull()?.type ?: "RTL ticket",
-                listOfNotNull(BOUGHT.format(Instant.ofEpochMilli(it.boughtAt)), it.price).joinToString(),
-                if (it.paid) "Paid" else "Not paid",
-            )
-        }
-    Shared("Logs") {
-        val card = Modifier.fillMaxWidth().background(Theme.surface, RoundedCornerShape(Theme.cardRadius))
-        if (all.isEmpty()) {
-            Column(card.padding(horizontal = 24.dp, vertical = 44.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
-                Icon(Icons.Default.History, null, Modifier.size(30.dp), tint = Theme.inkFaint)
-                Text("No attempts yet", style = Theme.sans(15, FontWeight.SemiBold), color = Theme.inkDim)
-                Text("Every ticket you book, flights and RTL, shows up here.", style = Theme.caption, color = Theme.inkDim, textAlign = TextAlign.Center)
-            }
-        } else for (item in all) {
-            Row(card.padding(16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                RowIcon(item.icon, item.turn)
-                RowText(item.title, item.detail, Modifier.weight(1f))
-                Text(item.state, style = Theme.caption, color = if (item.state in listOf("Paid", "Booked")) Theme.accent else Theme.inkDim)
-            }
-        }
-    }
 }
 
 @Composable

@@ -9,6 +9,7 @@ import kotlinx.coroutines.delay
 import me.yazak.niyami.engine.BmlCardPayClient
 import me.yazak.niyami.rtl.data.Http
 import me.yazak.niyami.rtl.data.OkHttp
+import me.yazak.niyami.taxi.TaxiServices
 
 /** Runs the tests with RTL's real data, but answers orders itself. */
 class SafeRunner : AndroidJUnitRunner() {
@@ -18,6 +19,9 @@ class SafeRunner : AndroidJUnitRunner() {
         RtlServices.ticketFolder = "rtl-tickets-test"
         File(app.filesDir, RtlServices.ticketFolder).deleteRecursively()
         RtlServices.makeBank = { SafeRtl.bank() }
+        TaxiServices.makeHttp = { SafeTaxi.server }
+        TaxiServices.makeBank = { SafeRtl.bank() }
+        TaxiServices.makeStore = { SafeTaxi.store }
         super.callApplicationOnCreate(app)
     }
 }

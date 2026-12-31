@@ -1,9 +1,9 @@
 package me.yazak.niyami
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -17,18 +17,35 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import me.yazak.niyami.support.*
+import me.yazak.niyami.support.ActiveTicket
+import me.yazak.niyami.support.ActiveTickets
+import me.yazak.niyami.support.CountRow
+import me.yazak.niyami.support.DateSheet
+import me.yazak.niyami.support.FactRow
+import me.yazak.niyami.support.FieldRow
+import me.yazak.niyami.support.HomeButton
+import me.yazak.niyami.support.HomeField
+import me.yazak.niyami.support.HomeSheet
+import me.yazak.niyami.support.HomeStyle
+import me.yazak.niyami.support.LocalActiveTickets
+import me.yazak.niyami.support.PlaceList
+import me.yazak.niyami.support.PlaceOption
+import me.yazak.niyami.support.Theme
+import me.yazak.niyami.support.TripField
+import me.yazak.niyami.support.homeBox
 
-private val TILE_DATE = DateTimeFormatter.ofPattern("d-M-yy")
+private val DAY = DateTimeFormatter.ofPattern("d MMM yyyy")
 
 /** "Malé City (MLE)" is only Malé here, as its code is above it. */
 internal fun cityName(airport: String?) = airport?.replace(Regex("""\s*\([^)]*\)"""), "")?.removeSuffix(" City")?.trim()?.ifEmpty { null }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Search(b: Booking) {
     var dialog by remember { mutableStateOf("") }
@@ -45,28 +62,19 @@ fun Search(b: Booking) {
             b.to = temp
         }
     }
-    val depart = if (b.departPicked) b.date.format(TILE_DATE) else "Departure"
-    Column {
-        OptionTiles {
-            TripTile(b.round, "One way", "Return") { b.round = !b.round }
-            OptionTile(
-                rememberVectorPainter(Icons.Outlined.People),
-                b.counts.sum().let { if (it == 1) "1 Person" else "$it People" },
-            ) {
-                dialog = "Travellers"
-            }
-            if (!b.round) OptionTile(calendar, depart) { dialog = "Departure" }
-        }
-        AnimatedVisibility(b.round) {
-            Box(Modifier.padding(top = 12.dp)) {
-                DatesCard(calendar, depart, if (b.returnPicked) b.end.format(TILE_DATE) else "Return", { dialog = "Departure" }) { dialog = "Return" }
-            }
-        }
+    val depart = if (b.departPicked) b.date.format(DAY) else "Select date"
+    FieldRow {
+        TripField("Trip", b.round, "One way", "Return") { b.round = !b.round }
+        HomeField("Passengers", rememberVectorPainter(Icons.Outlined.People), b.counts.sum().let { if (it == 1) "1 Person" else "$it People" }) { dialog = "Travellers" }
+    }
+    FieldRow {
+        HomeField("Departing on", calendar, depart, showsArrow = !b.round) { dialog = "Departure" }
+        if (b.round) HomeField("Returning on", calendar, if (b.returnPicked) b.end.format(DAY) else "Select date") { dialog = "Return" }
     }
     Box(Modifier.morph("action")) {
 
         when {
-            ready -> Action("Search Flights", b.to in b.destinations && b.nationality.length == 2) {
+            ready -> HomeButton("Search Flights", enabled = b.to in b.destinations && b.nationality.length == 2) {
                 // Never searches for a day that nobody chose.
                 when {
                     !b.departPicked -> dialog = "Departure"
@@ -74,91 +82,60 @@ fun Search(b: Booking) {
                     else -> b.search()
                 }
             }
-            b.unreachable -> Action("Try again") { b.open() }
-            else -> Action("Connecting to Maldivian…", false) {}
+            b.unreachable -> HomeButton("Try again") { b.open() }
+            else -> HomeButton("Connecting to Maldivian…", enabled = false) {}
         }
     }
-    if (b.unreachable) Text("Can't reach Maldivian. Check your connection.", color = Dim, fontSize = 14.sp)
-    YourFlights(b.tickets.all)
+    if (b.unreachable) Text("Can't reach Maldivian. Check your connection.", color = HomeStyle.dim, fontSize = 14.sp)
+    LocalActiveTickets.current?.invoke(Modifier.padding(top = 14.dp)) ?: YourFlights(b.tickets.all)
     if (dialog == "Departure")
         DateSheet("Departure", "Done", b.date, LocalDate.now(), onClose = { dialog = "" }, onChange = b::departOn)
     else if (dialog == "Return")
         DateSheet("Return", "Done", maxOf(b.end, b.date), b.date, onClose = { dialog = "" }, onChange = b::returnOn)
-    else if (dialog.isNotEmpty())
-        ModalBottomSheet(
-            onDismissRequest = { dialog = "" },
-            containerColor = Paper,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        ) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 24.dp)
-                    .imePadding()
-            ) {
-                Line {
-                    Title(dialog, 20)
-                    TextButton({ dialog = "" }) {
-                        Text(if (dialog == "Travellers") "Done" else "Cancel")
+    else if (dialog == "Travellers")
+        HomeSheet("Travellers", { dialog = "" }) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Adults", "Children", "Infants").forEachIndexed { i, name ->
+                    CountRow(name, b.counts[i], (if (i == 0) 1 else 0)..listOf(9, 8, b.counts[0])[i]) {
+                        b.counts[i] = it
+                        // An infant sits with an adult.
+                        b.counts[2] = minOf(b.counts[0], b.counts[2])
                     }
                 }
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (dialog == "Travellers") {
-                        listOf("Adults", "Children", "Infants").forEachIndexed { i, name ->
-                            Line {
-                                Text(name, Modifier.weight(1f))
-                                IconButton(
-                                    {
-                                        b.counts[i]--
-                                        b.counts[2] = minOf(b.counts[0], b.counts[2])
-                                    },
-                                    enabled = b.counts[i] > (if (i == 0) 1 else 0),
-                                ) {
-                                    Icon(Icons.Default.Remove, "Remove $name")
-                                }
-                                Text("${b.counts[i]}")
-                                IconButton(
-                                    { b.counts[i]++ },
-                                    enabled = b.counts[i] < listOf(9, 8, b.counts[0])[i],
-                                ) {
-                                    Icon(Icons.Default.Add, "Add $name")
-                                }
-                            }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Nationality", style = Theme.sans(13, FontWeight.Normal), color = HomeStyle.dim)
+                BasicTextField(
+                    b.nationality,
+                    { b.nationality = it.filter(Char::isLetter).uppercase().take(2) },
+                    Modifier.fillMaxWidth().semantics { contentDescription = "Nationality" },
+                    singleLine = true,
+                    textStyle = Theme.body.copy(color = HomeStyle.ink),
+                    decorationBox = { field ->
+                        Box(Modifier.fillMaxWidth().homeBox()) {
+                            if (b.nationality.isEmpty()) Text("Country code, like MV", style = Theme.body, color = HomeStyle.dim)
+                            field()
                         }
-                        OutlinedTextField(
-                            b.nationality,
-                            { b.nationality = it.filter(Char::isLetter).uppercase().take(2) },
-                            label = { Text("Nationality") },
-                        )
-                    } else {
-                        var query by remember { mutableStateOf("") }
-                        OutlinedTextField(
-                            query,
-                            { query = it },
-                            label = { Text("Search airports") },
-                        )
-                        val options =
-                            if (dialog == "From") b.routes.keys.sortedBy { b.airports[it] }
-                            else b.destinations
-                        options
-                            .filter { "$it ${b.airports[it]}".contains(query, true) }
-                            .forEach { code ->
-                                Text(
-                                    "$code    ${b.airports[code]}",
-                                    Modifier.fillMaxWidth()
-                                        .clickable {
-                                            if (dialog == "From") {
-                                                b.from = code
-                                                if (b.to !in b.destinations)
-                                                    b.to = b.destinations.firstOrNull().orEmpty()
-                                            } else b.to = code
-                                            dialog = ""
-                                        }
-                                        .padding(vertical = 15.dp),
-                                )
-                            }
-                    }
-                }
+                    },
+                )
+            }
+            HomeButton("Done") { dialog = "" }
+        }
+    else if (dialog.isNotEmpty())
+        HomeSheet(dialog, { dialog = "" }, isFull = true) {
+            val from = dialog == "From"
+            PlaceList(
+                (if (from) b.routes.keys.sortedBy { b.airports[it] } else b.destinations).map { code ->
+                    // The airline's names end in the code, which has its own box here.
+                    PlaceOption(code, code, b.airports[code].orEmpty().replace("($code)", "").trim())
+                },
+                if (from) b.from else b.to,
+            ) { code ->
+                if (from) {
+                    b.from = code
+                    if (b.to !in b.destinations) b.to = b.destinations.firstOrNull().orEmpty()
+                } else b.to = code
+                dialog = ""
             }
         }
 }
@@ -288,7 +265,7 @@ private fun FlightCard(ticket: FlightTicket, modifier: Modifier = Modifier, open
         ticket.airline,
         when {
             !ticket.confirmed -> "NOT CONFIRMED"
-            ticket.date < LocalDate.now() -> "FLOWN"
+            ticket.date < LocalDate.now() -> "PAST"
             else -> "ACTIVE"
         },
         rememberVectorPainter(Icons.Default.Flight),
@@ -301,53 +278,29 @@ private fun FlightCard(ticket: FlightTicket, modifier: Modifier = Modifier, open
         onClick = open,
     )
 
-// The wallet with the booked flights. It opens a sheet with all of them, and each opens there.
+/** What shows of it under the search. */
 @Composable
-internal fun YourFlights(kept: List<FlightTicket>) {
-    // The next flight comes first, and those that are over last.
-    val all = LocalDate.now().let { today -> kept.sortedWith(compareBy<FlightTicket> { it.date < today }.thenBy { it.date }) }
-    var listing by remember { mutableStateOf(false) }
+internal fun FlightTicket.active(onOpen: () -> Unit) = ActiveTicket(
+    reference + date, airline, day, from to to, cityFrom to cityTo, rememberVectorPainter(Icons.Default.Flight),
+    price.ifEmpty { "Booking $reference" }, turn = 90f, onOpen = onOpen,
+)
+
+/** The booked flights that are still to come, with a sheet for each. */
+@Composable
+internal fun YourFlights(kept: List<FlightTicket>, modifier: Modifier = Modifier) {
     var opened by remember { mutableStateOf<FlightTicket?>(null) }
-    val plane = rememberVectorPainter(Icons.Default.Flight)
-    Wallet(
-        all.map { WalletTicket(it.from to it.to, it.cityFrom to it.cityTo, it.day, plane, turn = 90f) },
-        "Your tickets, ${all.size}",
-        "No tickets yet" to "Your booked flights appear here.",
-        Modifier.padding(top = 12.dp),
-        { listing = true }.takeIf { all.isNotEmpty() },
-    )
-    if (listing && opened == null)
-        ChoiceSheet("Your tickets", "Close", { listing = false }) {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-                Arrangement.spacedBy(12.dp),
-            ) {
-                all.forEach { FlightCard(it, Modifier.fillMaxWidth()) { opened = it } }
-            }
-        }
-    val ticket = opened ?: return
-    ChoiceSheet("Ticket", "Back", { opened = null }) {
-        Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-            Arrangement.spacedBy(20.dp),
-            Alignment.CenterHorizontally,
-        ) {
-            FlightCard(ticket)
-            Column(Modifier.background(Gray, Round).padding(18.dp), Arrangement.spacedBy(12.dp)) {
-                listOfNotNull(
-                        "Passenger fare" to ticket.price,
-                        "Booking reference" to ticket.reference,
-                        "Date" to ticket.day,
-                        ("Status" to "Paid, not confirmed yet").takeUnless { ticket.confirmed },
-                    )
-                    .forEach { (label, value) ->
-                        Line {
-                            Text(label, color = Dim)
-                            Text(value, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-            }
-            Action("Done") { opened = null }
-        }
+    ActiveTickets(kept.filter { it.date >= LocalDate.now() }.sortedBy { it.date }.map { it.active { opened = it } }, modifier.padding(top = 14.dp))
+    opened?.let { FlightSheet(it) { opened = null } }
+}
+
+@Composable
+internal fun FlightSheet(ticket: FlightTicket, onClose: () -> Unit) = HomeSheet("Your flight", onClose) {
+    FlightCard(ticket)
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (ticket.price.isNotEmpty()) FactRow("Fare", ticket.price)
+        FactRow("Booking reference", ticket.reference)
+        FactRow("Date", ticket.day)
+        if (!ticket.confirmed) FactRow("Status", "Paid, not confirmed yet")
     }
+    HomeButton("Done", onClick = onClose)
 }

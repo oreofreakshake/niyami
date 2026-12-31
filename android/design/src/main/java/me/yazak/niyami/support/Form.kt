@@ -3,8 +3,6 @@ package me.yazak.niyami.support
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,30 +12,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,15 +41,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
@@ -120,6 +108,13 @@ fun ValueRow(label: String, value: String) = FormRow {
     Text(value, Modifier.weight(1f), style = Theme.body, textAlign = TextAlign.End)
 }
 
+/** Leads to another page. */
+@Composable
+fun LinkRow(label: String, onClick: () -> Unit) = FormRow(Modifier.clickable(role = Role.Button, onClick = onClick)) {
+    Text(label, Modifier.weight(1f), style = Theme.body)
+    Icon(Icons.Default.ChevronRight, null, Modifier.size(20.dp), tint = Theme.inkDim)
+}
+
 @Composable
 fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) =
     FormRow(Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange)) {
@@ -127,28 +122,13 @@ fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) =
         Switch(checked, onCheckedChange = null)
     }
 
+/** What a form row that opens something says. */
 @Composable
-fun StepperRow(
-    label: String,
-    value: Int,
-    range: IntRange,
-    enabled: Boolean = true,
-    help: String? = null,
-    onChange: (Int) -> Unit,
-) =
-    FormRow(Modifier.semantics { stateDescription = "$value" }) {
-        Column(Modifier.weight(1f)) {
-            Text(label, style = Theme.body)
-            if (help != null) Text(help, style = Theme.caption, color = Theme.inkDim)
-        }
-        IconButton({ onChange(value - 1) }, enabled = enabled && value > range.first) {
-            Icon(Icons.Default.Remove, "Fewer $label")
-        }
-        Text("$value", Modifier.widthIn(min = 20.dp), style = Theme.body, textAlign = TextAlign.Center)
-        IconButton({ onChange(value + 1) }, enabled = enabled && value < range.last) {
-            Icon(Icons.Default.Add, "More $label")
-        }
-    }
+private fun OpensRow(label: String, value: String?, enabled: Boolean, onClick: () -> Unit) = FormRow(Modifier.clickable(enabled, role = Role.DropdownList, onClick = onClick)) {
+    Text(label, style = Theme.body, color = HomeStyle.ink)
+    Text(value ?: "Select", Modifier.weight(1f), style = Theme.body, color = HomeStyle.dim, textAlign = TextAlign.End)
+    Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = HomeStyle.dim)
+}
 
 /** One choice from [options], each a value and the name shown for it. */
 @Composable
@@ -160,24 +140,11 @@ fun <T> PickerRow(
     onSelect: (T & Any) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    Box {
-        FormRow(Modifier.clickable(enabled, role = Role.DropdownList) { open = true }) {
-            Text(label, style = Theme.body)
-            Text(
-                options.firstOrNull { it.first == selected }?.second ?: "Select",
-                Modifier.weight(1f), style = Theme.body, color = Theme.inkDim, textAlign = TextAlign.End,
-            )
-            Icon(Icons.Default.ArrowDropDown, null, tint = Theme.inkFaint)
-        }
-        Box(Modifier.align(Alignment.BottomEnd)) {
-            DropdownMenu(open, { open = false }) {
-                for ((value, name) in options) {
-                    DropdownMenuItem({ Text(name) }, onClick = {
-                        open = false
-                        onSelect(value)
-                    })
-                }
-            }
+    OpensRow(label, options.firstOrNull { it.first == selected }?.second, enabled) { open = true }
+    if (open) HomeSheet(label, { open = false }) {
+        ChoiceList(options.map { (value, name) -> Choice(value, name) }, isSelected = { it == selected }) {
+            open = false
+            onSelect(it)
         }
     }
 }
@@ -185,7 +152,6 @@ fun <T> PickerRow(
 private val shownDate = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
 
 /** A date between [earliest] and [latest], both included. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DateRow(
     label: String,
@@ -196,41 +162,9 @@ fun DateRow(
     onChange: (LocalDate) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    FormRow(Modifier.clickable(enabled, role = Role.Button) { open = true }) {
-        Text(label, Modifier.weight(1f), style = Theme.body)
-        Text(
-            date?.format(shownDate) ?: "Select",
-            style = Theme.body, color = if (date == null) Theme.accent else Theme.inkDim,
-        )
-    }
-    if (!open) return
-
-    val state = rememberDatePickerState(
-        initialSelectedDateMillis = date?.toUtcMillis(),
-        initialDisplayedMonthMillis = (date ?: minOf(LocalDate.now(), latest)).toUtcMillis(),
-        yearRange = earliest.year..latest.year,
-        selectableDates = object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis.toUtcDate() in earliest..latest
-            override fun isSelectableYear(year: Int) = year in earliest.year..latest.year
-        },
-    )
-    DatePickerDialog(
-        onDismissRequest = { open = false },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    open = false
-                    state.selectedDateMillis?.let { onChange(it.toUtcDate()) }
-                },
-                enabled = state.selectedDateMillis?.toUtcDate()?.let { it in earliest..latest } == true,
-            ) { Text("OK") }
-        },
-        dismissButton = { TextButton({ open = false }) { Text("Cancel") } },
-    ) { DatePicker(state) }
+    OpensRow(label, date?.format(shownDate), enabled) { open = true }
+    if (open) WheelDateSheet(label, "Done", date ?: LocalDate.now().coerceIn(earliest, latest), earliest, latest, { open = false }, onChange)
 }
-
-private fun LocalDate.toUtcMillis() = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-private fun Long.toUtcDate(): LocalDate = Instant.ofEpochMilli(this).atZone(ZoneOffset.UTC).toLocalDate()
 
 /**
  * A text row. [hint] explains what is wrong, and is only passed while something is; [help]
@@ -249,6 +183,9 @@ fun TextRow(
     enabled: Boolean = true,
     help: String? = null,
     format: VisualTransformation = VisualTransformation.None,
+    prefix: String? = null,
+    /** What the keyboard's own button does on the last row. */
+    onDone: (() -> Unit)? = null,
 ) {
     TextField(
         value, onChange,
@@ -256,8 +193,10 @@ fun TextRow(
             .semantics { if (autofill != null) contentType = autofill },
         enabled = enabled,
         label = { Text(label) },
+        prefix = prefix?.let { { Text(it) } },
         singleLine = true,
         visualTransformation = format,
+        keyboardActions = if (onDone == null) KeyboardActions.Default else KeyboardActions(onDone = { onDone() }),
         isError = hint != null,
         supportingText = (hint ?: help)?.let { { Text(it) } },
         keyboardOptions = KeyboardOptions(
@@ -265,6 +204,7 @@ fun TextRow(
             // Names, codes and numbers: a "correction" would only break them.
             autoCorrectEnabled = false,
             keyboardType = keyboard,
+            imeAction = if (onDone == null) ImeAction.Unspecified else ImeAction.Done,
         ),
         colors = TextFieldDefaults.colors(
             focusedContainerColor = Color.Transparent,

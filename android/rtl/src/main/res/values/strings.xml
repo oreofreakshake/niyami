@@ -278,14 +278,7 @@
     <string name="left">%1$d left</string>
     <string name="sold_out">Full</string>
     <string name="taxi">Taxi</string>
-    <string name="no_taxis">Taxis aren\'t here yet</string>
-    <string name="no_taxis_detail">No taxi operator is connected. Avas and other rides are on the way.</string>
-    <string name="no_current">No tickets to use</string>
-    <string name="no_current_detail">Your expired tickets are inside.</string>
-    <string name="until">Until %1$s</string>
-    <string name="your_tickets">Your tickets</string>
-    <string name="no_bus_tickets">Your bus tickets appear here.</string>
-    <string name="no_ferry_tickets">Your ferry tickets appear here.</string>
+    <string name="following_taxi">Following your taxi</string>
     <string name="show_more">Show more</string>
     <string name="show_map">Show map</string>
     <string name="hide_map">Hide map</string>
@@ -306,5 +299,10 @@
     <string name="no_return">RTL only sells single tickets for this route. Buy another one for the way back.</string>
     <string name="pay">Pay</string>
     <string name="other_amount">The bank is asking for %1$s, which is not what the button said. Press Pay again if that is all right.</string>
+    <string name="trip">Trip</string>
+    <string name="departing_on">Departing on</string>
+    <string name="valid_until">Valid to %1$s</string>
+    <string name="bought_at">Bought %1$s</string>
+    <string name="bus">Bus</string>
 </resources>
 

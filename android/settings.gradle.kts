@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Niyami"
-include(":app", ":design", ":pay", ":rtl", ":rtl:data", ":rtl:domain")
+include(":app", ":design", ":pay", ":rtl", ":rtl:data", ":rtl:domain", ":taxi")

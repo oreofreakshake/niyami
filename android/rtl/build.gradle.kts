@@ -24,6 +24,7 @@ dependencies {
     implementation(project(":rtl:data"))
     implementation(project(":design"))
     implementation(project(":pay"))
+    implementation(project(":taxi"))
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.viewmodel)
     implementation(libs.lifecycle.runtime)

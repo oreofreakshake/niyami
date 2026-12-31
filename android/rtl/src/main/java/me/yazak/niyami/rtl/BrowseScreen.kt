@@ -1,12 +1,7 @@
 package me.yazak.niyami.rtl
 
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.add
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,14 +10,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -41,22 +43,27 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -69,10 +76,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import me.yazak.niyami.rtl.R
 import me.yazak.niyami.rtl.domain.Line
 import me.yazak.niyami.rtl.domain.LiveFerry
+import me.yazak.niyami.rtl.domain.LngLat
 import me.yazak.niyami.rtl.domain.Matcher
+import me.yazak.niyami.rtl.domain.Network
+import me.yazak.niyami.rtl.domain.Now
 import me.yazak.niyami.rtl.domain.Sailing
 import me.yazak.niyami.rtl.domain.Service
 import me.yazak.niyami.rtl.domain.Stop
@@ -81,18 +92,10 @@ import me.yazak.niyami.rtl.domain.areaName
 import me.yazak.niyami.rtl.domain.atollsOf
 import me.yazak.niyami.rtl.domain.stopName
 import me.yazak.niyami.rtl.domain.title
+import me.yazak.niyami.support.BOTTOM_BAR
+import me.yazak.niyami.support.HomeStyle
 import me.yazak.niyami.support.RowDivider
 import me.yazak.niyami.support.Theme
-import me.yazak.niyami.support.BOTTOM_BAR
-import me.yazak.niyami.rtl.domain.LngLat
-import kotlin.math.roundToInt
-import me.yazak.niyami.rtl.domain.Network
-import me.yazak.niyami.rtl.domain.Now
-import androidx.compose.foundation.background
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 
 private const val MAX_STOPS = 20
 private val PlainItem @Composable get() = ListItemDefaults.colors(containerColor = Color.Transparent)
@@ -179,15 +182,21 @@ fun BrowseScreen(
 /** Buses or ferries, which are both on this page. */
 @Composable
 private fun ModePicker(mode: Mode, onChoose: (Mode) -> Unit) = Row(
-    Modifier.padding(horizontal = Theme.gutter).fillMaxWidth().background(Theme.surfaceHi, CircleShape).border(1.dp, Theme.line, CircleShape).padding(4.dp).selectableGroup(),
+    Modifier.padding(start = Theme.gutter, end = Theme.gutter, bottom = HomeStyle.gap).fillMaxWidth().background(HomeStyle.wash, CircleShape).padding(4.dp).selectableGroup(),
+    Arrangement.spacedBy(4.dp),
 ) {
-    for ((item, name) in listOf(Mode.BUSES to R.string.buses, Mode.FERRIES to R.string.ferries)) {
+    for ((item, name, icon) in listOf(Triple(Mode.BUSES, R.string.buses, R.drawable.ic_bus), Triple(Mode.FERRIES, R.string.ferries, R.drawable.ic_boat))) {
         val active = item == mode
-        Box(
-            Modifier.weight(1f).clip(CircleShape).background(if (active) Theme.surface else Color.Transparent)
-                .selectable(active, role = Role.Tab) { onChoose(item) }.heightIn(min = 40.dp),
-            Alignment.Center,
-        ) { Text(stringResource(name), color = if (active) Theme.ink else Theme.inkDim, style = Theme.sans(14, FontWeight.SemiBold)) }
+        val color = if (active) Color.White else HomeStyle.ink
+        Row(
+            Modifier.weight(1f).clip(CircleShape).background(if (active) HomeStyle.ink else Color.Transparent)
+                .selectable(active, role = Role.Tab) { onChoose(item) }.heightIn(min = 34.dp),
+            Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
+            Alignment.CenterVertically,
+        ) {
+            Icon(painterResource(icon), null, Modifier.size(16.dp), tint = color)
+            Text(stringResource(name), color = color, style = Theme.sans(14, FontWeight.Medium))
+        }
     }
 }
 

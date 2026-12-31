@@ -2,15 +2,20 @@ package me.yazak.niyami
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PersonAddAlt1
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -19,7 +24,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import java.time.LocalDate
 import me.yazak.niyami.support.BeaconButton
+import me.yazak.niyami.support.Choice
+import me.yazak.niyami.support.ChoiceList
+import me.yazak.niyami.support.DateRow
+import me.yazak.niyami.support.DialogAction
+import me.yazak.niyami.support.HomeButton
+import me.yazak.niyami.support.HomeDialog
+import me.yazak.niyami.support.HomeLink
+import me.yazak.niyami.support.HomeSheet
+import me.yazak.niyami.support.HomeStyle
 import me.yazak.niyami.support.NiyamiTheme
+import me.yazak.niyami.support.PickerRow
+import me.yazak.niyami.support.Theme
 
 @Composable
 private fun Field(p: Passenger, key: String, label: String, valid: Boolean = p.valid(key)) {
@@ -78,27 +94,14 @@ private fun Field(p: Passenger, key: String, label: String, valid: Boolean = p.v
     )
 }
 
+/** A choice that opens a sheet, as wide as the fields around it. */
 @Composable
-private fun Choice(p: Passenger, key: String, label: String, values: Map<String, String>) {
-    var open by remember { mutableStateOf(false) }
-    Line {
-        Text(label)
-        Box {
-            TextButton({ open = true }) { Text("${values[p[key]]}  ⌄") }
-            DropdownMenu(open, { open = false }) {
-                values.forEach { (code, name) ->
-                    DropdownMenuItem(
-                        { Text(name) },
-                        {
-                            p.fields[key] = code
-                            open = false
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
+private fun Choice(p: Passenger, key: String, label: String, values: Map<String, String>) =
+    PickerRow(label, p[key], values.toList()) { p.fields[key] = it }
+
+@Composable
+private fun DateButton(label: String, value: LocalDate, min: LocalDate = LocalDate.of(1900, 1, 1), max: LocalDate = LocalDate.of(2100, 12, 31), change: (LocalDate) -> Unit) =
+    DateRow(label, value, min, max, onChange = change)
 
 @Composable
 private fun Form(p: Passenger, editingProfile: Boolean = false) {
@@ -137,37 +140,28 @@ private fun Contact(p: Passenger) {
     }
 }
 
+/** Fills this traveller in from a saved one, saves what is typed, or leads to all that are saved. */
 @Composable
 private fun SavedMenu(b: Booking, p: Passenger) {
     var open by remember { mutableStateOf(false) }
-    Box {
-        TextButton({ open = true }) { Text("Saved  ⌄") }
-        DropdownMenu(open, { open = false }) {
-            b.store.people.forEach { saved ->
-                DropdownMenuItem(
-                    { Text(saved.name) },
-                    {
-                        p.applySaved(saved, b.contact)
-                        open = false
-                    },
-                )
+    IconButton({ open = true }) { Icon(Icons.Outlined.PersonAddAlt1, "Saved passengers", tint = HomeStyle.sky) }
+    if (open) HomeSheet("Saved passengers", { open = false }) {
+        if (b.store.people.isNotEmpty()) {
+            ChoiceList(b.store.people.map { Choice(it, it.name, rememberVectorPainter(Icons.Outlined.Person)) }) { saved ->
+                p.applySaved(saved, b.contact)
+                open = false
             }
-            DropdownMenuItem(
-                { Text("Save these details") },
-                {
-                    open = false
-                    b.runStep("Saving…") { b.save(p) }
-                },
-                enabled = p.canSave,
-            )
-            DropdownMenuItem(
-                { Text("Manage saved…") },
-                {
-                    open = false
-                    b.previous = Screen.Details
-                    b.screen = Screen.Saved
-                },
-            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            HomeButton("Save these details", enabled = p.canSave) {
+                open = false
+                b.runStep("Saving…") { b.save(p) }
+            }
+            HomeLink("Manage saved passengers", color = HomeStyle.sky) {
+                open = false
+                b.previous = Screen.Details
+                b.screen = Screen.Saved
+            }
         }
     }
 }
@@ -177,28 +171,34 @@ fun PassengerScreens(b: Booking) {
     when (b.screen) {
         Screen.Saved -> {
             if (b.store.people.isEmpty())
-                Text(
-                    "Save a traveller’s details from the passenger form, or add one here, to reuse them next time."
-                )
-            b.store.people.forEach { p ->
-                Panel {
+                Column(Modifier.fillMaxWidth().padding(vertical = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+                    Icon(Icons.Outlined.PersonAddAlt1, null, Modifier.size(38.dp), tint = HomeStyle.sky)
+                    Text(
+                        "Save a traveller's details here, or from the passenger form, to use them again.",
+                        Modifier.widthIn(max = 270.dp), HomeStyle.dim, style = Theme.sans(14, FontWeight.Normal), textAlign = TextAlign.Center,
+                    )
+                }
+            if (b.store.people.isNotEmpty()) Panel {
+                b.store.people.forEachIndexed { index, p ->
+                    if (index > 0) HorizontalDivider(color = HomeStyle.line)
                     Line {
                         Column(
                             Modifier.weight(1f).clickable {
                                 b.draft = Passenger(p.id).apply { fields.putAll(p.fields) }
                                 b.screen = Screen.Edit
-                            }
+                            }.padding(vertical = 6.dp),
+                            Arrangement.spacedBy(4.dp),
                         ) {
-                            Title(p.name, 17)
-                            Text("${p["NATIONALITY"]} · doc ${p["NUMBER"]}", color = Dim)
+                            Text(p.name, style = Theme.sans(15, FontWeight.Medium), color = HomeStyle.ink)
+                            Text("${p["NATIONALITY"]}, document ${p["NUMBER"]}", style = Theme.sans(13, FontWeight.Normal), color = HomeStyle.dim)
                         }
                         IconButton({ b.runStep("Removing…") { b.store.update(p, true) } }) {
-                            Icon(Icons.Default.Delete, "Delete")
+                            Icon(Icons.Outlined.Delete, "Delete", tint = HomeStyle.dim)
                         }
                     }
                 }
             }
-            Action("Add passenger") {
+            HomeButton("Add passenger") {
                 b.draft = Passenger()
                 b.screen = Screen.Edit
             }
@@ -337,7 +337,7 @@ fun BookingFooter(b: Booking) {
     Box(Modifier.fillMaxWidth().background(Paper.copy(alpha = .95f)).padding(20.dp, 12.dp)) {
         when (b.screen) {
             Screen.Edit ->
-                Action("Save", b.draft.canSave) {
+                HomeButton("Save", enabled = b.draft.canSave) {
                     b.runStep("Saving…") {
                         b.store.update(b.draft)
                         b.screen = Screen.Saved
@@ -370,18 +370,12 @@ fun BookingFooter(b: Booking) {
         }
     }
     if (confirm)
-        AlertDialog(
-            { confirm = false },
-            title = { Text("Hold seats and continue?") },
-            text = { Text("Maldivian holds your seats, and then you pay by card here in Niyami.") },
-            confirmButton = {
-                TextButton({
-                    confirm = false
-                    b.checkout()
-                }) {
-                    Text("Continue")
-                }
-            },
-            dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } },
+        HomeDialog(
+            "Continue to payment?", "Your seats are held, and you pay by card on the next page.",
+            listOf(DialogAction("Continue to payment") {
+                confirm = false
+                b.checkout()
+            }),
+            onCancel = { confirm = false },
         )
 }

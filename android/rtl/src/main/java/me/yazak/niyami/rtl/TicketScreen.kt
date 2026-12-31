@@ -1,60 +1,54 @@
 package me.yazak.niyami.rtl
 
-import me.yazak.niyami.support.ChoiceSheet
-import androidx.compose.material.icons.outlined.ConfirmationNumber
-import me.yazak.niyami.support.OptionTile
-import me.yazak.niyami.support.OptionTiles
-import androidx.compose.material.icons.outlined.People
-import me.yazak.niyami.rtl.domain.Place
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.outlined.ConfirmationNumber
+import androidx.compose.material.icons.outlined.People
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import me.yazak.niyami.pay.CardFields
 import me.yazak.niyami.rtl.R
 import me.yazak.niyami.rtl.domain.FerryTrip
 import me.yazak.niyami.rtl.domain.Line
 import me.yazak.niyami.rtl.domain.Now
+import me.yazak.niyami.rtl.domain.Place
 import me.yazak.niyami.rtl.domain.Service
 import me.yazak.niyami.rtl.domain.TicketOrder
 import me.yazak.niyami.rtl.domain.TicketType
 import me.yazak.niyami.rtl.domain.Tickets
 import me.yazak.niyami.rtl.domain.isEmail
-import me.yazak.niyami.rtl.domain.tidy
 import me.yazak.niyami.rtl.domain.islandKey
-import me.yazak.niyami.pay.CardFields
-import androidx.compose.material.icons.filled.CreditCard
+import me.yazak.niyami.rtl.domain.tidy
 import me.yazak.niyami.support.BottomAction
+import me.yazak.niyami.support.Choice
+import me.yazak.niyami.support.ChoiceList
+import me.yazak.niyami.support.CountRow
+import me.yazak.niyami.support.FieldRow
 import me.yazak.niyami.support.FormSection
-import me.yazak.niyami.support.StepperRow
+import me.yazak.niyami.support.HomeButton
+import me.yazak.niyami.support.HomeField
+import me.yazak.niyami.support.HomeLink
+import me.yazak.niyami.support.HomeSheet
 import me.yazak.niyami.support.TextRow
 import me.yazak.niyami.support.Theme
 
@@ -105,11 +99,11 @@ private fun Order(line: Line, tickets: Tickets, model: RtlModel) {
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Theme.gutter, vertical = 12.dp),
             Arrangement.spacedBy(20.dp),
         ) {
-            OptionTiles {
-                OptionTile(rememberVectorPainter(Icons.Outlined.ConfirmationNumber), type.name, !busy) { sheet = TicketSheet.TYPE }
-                OptionTile(rememberVectorPainter(Icons.Outlined.People), pluralStringResource(R.plurals.ticket_count, count, count), !busy) { sheet = TicketSheet.COUNT }
-                OptionTile(rememberVectorPainter(Icons.Outlined.Schedule), stringResource(R.string.times), !busy) { model.open(Screen.Route(line.id, full = true)) }
+            FieldRow {
+                HomeField(stringResource(R.string.ticket), rememberVectorPainter(Icons.Outlined.ConfirmationNumber), type.name, enabled = !busy) { sheet = TicketSheet.TYPE }
+                HomeField(stringResource(R.string.ticket_number), rememberVectorPainter(Icons.Outlined.People), pluralStringResource(R.plurals.ticket_count, count, count), enabled = !busy) { sheet = TicketSheet.COUNT }
             }
+            HomeLink(stringResource(R.string.times)) { if (!busy) model.open(Screen.Route(line.id, full = true)) }
             if (type.fares.isNotEmpty()) {
                 Journey(type, from, to, !busy) { start, end ->
                     from = start
@@ -146,34 +140,22 @@ private fun Order(line: Line, tickets: Tickets, model: RtlModel) {
         )
     }
     when (sheet) {
-        TicketSheet.TYPE -> ChoiceSheet(stringResource(R.string.ticket), stringResource(R.string.cancel), { sheet = null }) {
-            Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
-                for (item in tickets.types) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 54.dp)
-                            .selectable(item == type, role = Role.RadioButton) {
-                                if (item != type) {
-                                    code = item.code
-                                    from = null
-                                    to = null
-                                }
-                                sheet = null
-                            }
-                            .padding(horizontal = Theme.gutter, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(item == type, null)
-                        Text(item.name, Modifier.weight(1f), style = Theme.body)
-                        item.fare?.let { Text(stringResource(R.string.price, fareText(it)), style = Theme.body.tabular(), color = Theme.inkDim) }
-                    }
+        TicketSheet.TYPE -> HomeSheet(stringResource(R.string.ticket), { sheet = null }, close = stringResource(R.string.close)) {
+            ChoiceList(
+                tickets.types.map { item -> Choice(item, item.name, detail = item.fare?.let { stringResource(R.string.price, fareText(it)) }) },
+                isSelected = { it == type },
+            ) {
+                if (it != type) {
+                    code = it.code
+                    from = null
+                    to = null
                 }
+                sheet = null
             }
         }
-        TicketSheet.COUNT -> ChoiceSheet(stringResource(R.string.ticket_number), stringResource(R.string.done), { sheet = null }) {
-            StepperRow(stringResource(R.string.tickets), count, 1..tickets.maxTickets) { count = it }
+        TicketSheet.COUNT -> HomeSheet(stringResource(R.string.ticket_number), { sheet = null }, close = stringResource(R.string.close)) {
+            CountRow(stringResource(R.string.tickets), count, 1..tickets.maxTickets) { count = it }
+            HomeButton(stringResource(R.string.done)) { sheet = null }
         }
         null -> Unit
     }

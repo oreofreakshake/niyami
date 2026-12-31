@@ -33,7 +33,6 @@ import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -69,8 +68,10 @@ import me.yazak.niyami.rtl.domain.Reason
 import me.yazak.niyami.rtl.domain.TransportError
 import me.yazak.niyami.rtl.domain.paymentResult
 import me.yazak.niyami.support.BottomAction
+import me.yazak.niyami.support.DialogAction
 import me.yazak.niyami.support.Form
 import me.yazak.niyami.support.FormSection
+import me.yazak.niyami.support.HomeDialog
 import me.yazak.niyami.support.NiyamiScreen
 import me.yazak.niyami.support.Theme
 import me.yazak.niyami.support.ValueRow
@@ -116,17 +117,16 @@ fun PaymentScreen(url: String, line: Line?, model: RtlModel) {
     BankQuestions(checkout.card)
 
     if (leaving && mayBePaid) {
-        AlertDialog(
-            onDismissRequest = { leaving = false },
-            title = { Text(stringResource(R.string.leave_payment)) },
-            text = { Text(stringResource(R.string.leave_payment_detail)) },
-            confirmButton = { TextButton({ leaving = false }) { Text(stringResource(R.string.stay)) } },
-            dismissButton = {
-                TextButton({
-                    leaving = false
-                    model.closePayment()
-                }) { Text(stringResource(R.string.leave)) }
+        HomeDialog(
+            stringResource(R.string.leave_payment),
+            stringResource(R.string.leave_payment_detail),
+            listOf(DialogAction(stringResource(R.string.stay)) { leaving = false }),
+            stringResource(R.string.leave),
+            onCancel = {
+                leaving = false
+                model.closePayment()
             },
+            onDismiss = { leaving = false },
         )
     }
 }
